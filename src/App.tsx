@@ -1,6 +1,7 @@
 import { Suspense, lazy, useEffect, useMemo, useState } from "react";
 
 const CreatorPage = lazy(() => import("./components/CreatorPage"));
+const Dashboard = lazy(() => import("./components/Dashboard"));
 import { CreatorCard, NetworkStatus, PreviewNotice, TxBanner } from "./components/ui";
 import { activeChain, FAUCET_URL, isDeployed, isMainnet } from "./lib/config";
 import { fetchCreators, previewCreators } from "./lib/data";
@@ -303,6 +304,8 @@ export default function App() {
         >
           {creatorMatch ? (
             <CreatorPage handle={creatorMatch[1]} />
+          ) : route === "#/dashboard" ? (
+            <Dashboard />
           ) : route === "#/how" ? (
             <HowItWorks />
           ) : (
