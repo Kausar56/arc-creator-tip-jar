@@ -38,7 +38,7 @@ export function avatarGradient(handle: string): string {
   let hash = 0;
   for (const ch of handle) hash = (hash * 31 + ch.charCodeAt(0)) >>> 0;
   const hue = 200 + (hash % 70);
-  return `linear-gradient(135deg, hsl(${hue} 72% 52%), hsl(${hue - 18} 85% 45%))`;
+  return `linear-gradient(135deg, hsl(${hue} 72% 42%), hsl(${hue - 18} 85% 36%))`;
 }
 
 export function initials(name: string): string {

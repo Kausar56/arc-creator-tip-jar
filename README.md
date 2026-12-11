@@ -25,20 +25,24 @@ Fans pay in dollars, creators receive dollars. No volatile token, no confusing c
   in escrow by the contract: if the target is reached the creator withdraws; if the
   deadline passes short of the target, every contributor can claim a full refund.
 - **Supporter wall** — recent tips with messages, read from onchain events.
-- **Shareable links + QR code** — every creator page has a copyable link and QR code.
+- **Live activity + platform stats** — latest tips, memberships and goals across
+  every creator, plus real totals (creators, tips, USDC tipped) from the contract.
+- **Top creators** — ranked by tips received, straight from chain data.
+- **Shareable links + QR code** — copy link, share on X or WhatsApp, or print the QR.
 - **Creator dashboard** — register, manage tiers and goals, see stats and recent tips.
-- **Preview mode** — with no contract address configured, the app shows clearly-labelled
-  sample creators and never pretends to send a transaction.
 
 ## Quick start (local)
 
 ```bash
 npm install
 npm test          # smart contract tests (Hardhat)
-npm run dev       # frontend at http://localhost:5173 (preview mode)
+npm run dev       # frontend at http://localhost:5173 (live testnet data)
 ```
 
 ## Deploy to Arc Testnet
+
+The contract above is already live and the app points at it by default. To deploy
+your own copy:
 
 1. Create a dedicated deployer wallet (never reuse a wallet holding real funds).
 2. Fund it with testnet USDC from the [Circle Faucet](https://faucet.circle.com)

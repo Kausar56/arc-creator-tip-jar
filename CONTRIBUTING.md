@@ -8,7 +8,7 @@ contract, one frontend, no backend.
 ```bash
 npm install
 npm test        # contract tests
-npm run dev     # frontend in preview mode
+npm run dev     # frontend with live Arc Testnet data
 ```
 
 To work against a live contract, deploy to Arc Testnet (see the README) and set
@@ -26,8 +26,8 @@ To work against a live contract, deploy to Arc Testnet (see the README) and set
   loudly in the pull request description.
 - **Plain language in the UI.** Fans should never need to know what gas, wei, or a
   chain ID is. Amounts are dollars, errors explain what to do next.
-- **Preview data stays labelled.** Anything shown without a deployed contract must
-  be unmistakably marked as preview.
+- **Real data only.** Everything on screen comes from the contract. If there is
+  nothing onchain yet, show an honest empty state — never sample content.
 - Run `npm test` and `npm run build` before opening a pull request; CI runs both.
 
 ## Commit style

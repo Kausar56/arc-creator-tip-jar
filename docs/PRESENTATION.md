@@ -27,13 +27,13 @@ or pasted into a Discord post with light edits.
 
 ## Demo flow (5 minutes)
 
-1. **Home page.** Point at the network pill (Arc Testnet) and the plain-language
-   hero. Note the 0% platform fee and refund promise.
-2. **Explore.** Search a creator, filter by category. Mention that profiles and
-   stats are read live from the contract — no backend, no database.
-3. **Creator page.** Show the funding goal progress bar, membership tiers, and
-   supporter wall. Point out the QR code and copyable link — that is what a
-   creator puts in a bio or video description.
+1. **Home page.** Point at the network pill (Arc Testnet · Live) and the
+   plain-language hero. Note the 0% platform fee and refund promise.
+2. **Live on Arc.** Platform stats, recent activity and top creators — all read
+   from the contract in front of the audience. No backend, no database.
+3. **Creator page.** Show the funding goal with its live countdown, membership
+   tiers, and supporter wall. Point out the QR code and share buttons (copy
+   link, X, WhatsApp) — that is what a creator puts in a bio or description.
 4. **Send a tip.** Pick $5, add a message, connect the wallet (it offers to add
    Arc Testnet automatically), confirm. Show the success banner and open the
    transaction on the Arc explorer. The tip appears on the supporter wall.
@@ -45,10 +45,9 @@ or pasted into a Discord post with light edits.
    every fan claims a full refund. Nobody has to trust the creator — or us —
    with the money in between.
 
-If the contract is not deployed yet when presenting, say so plainly: the site
-runs in a clearly labelled preview mode, and the deploy is a single command
-(`npm run deploy:testnet`) once the deployer wallet is funded from the faucet.
-Honesty here builds more trust than a staged demo.
+The contract is live on Arc Testnet at
+`0x5dDcdc4e65a219605c112CaafEE176084cD7966D` — open it on the explorer during
+the demo and let people verify everything themselves.
 
 ## Architecture in one breath
 
@@ -70,7 +69,7 @@ in one file, so testnet and mainnet differ only by environment variables.
 
 ## Roadmap
 
-1. **Now:** deploy to Arc Testnet, register the first real creators, gather
+1. **Now:** live on Arc Testnet. Register the first real creators, gather
    feedback from fans sending testnet tips.
 2. **Next:** creator profile images, email-free notifications via event
    indexing, embeddable tip button for blogs and streams.
