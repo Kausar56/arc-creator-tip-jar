@@ -32,9 +32,16 @@ const networkName = (import.meta.env.VITE_ARC_NETWORK as string | undefined) ?? 
 export const activeChain = networkName === "mainnet" ? arcMainnet : arcTestnet;
 export const isMainnet = activeChain.id === arcMainnet.id;
 
-/** Deployed CreatorTipJar address. Empty = preview mode (no transactions). */
-export const tipJarAddress = ((import.meta.env.VITE_TIPJAR_ADDRESS as string | undefined) ?? "")
-  .trim() as `0x${string}` | "";
+/**
+ * Deployed CreatorTipJar address. Defaults to the live Arc Testnet
+ * deployment so the app shows real onchain data out of the box;
+ * override with VITE_TIPJAR_ADDRESS (required on mainnet).
+ */
+const TESTNET_DEPLOYMENT = "0x5dDcdc4e65a219605c112CaafEE176084cD7966D";
+export const tipJarAddress = (
+  ((import.meta.env.VITE_TIPJAR_ADDRESS as string | undefined) ?? "").trim() ||
+  (isMainnet ? "" : TESTNET_DEPLOYMENT)
+) as `0x${string}` | "";
 
 export const isDeployed = /^0x[0-9a-fA-F]{40}$/.test(tipJarAddress);
 

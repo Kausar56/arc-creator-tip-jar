@@ -1,0 +1,9 @@
+{
+  "network": "Arc Testnet",
+  "chainId": 5042002,
+  "contract": "CreatorTipJar",
+  "address": "0x5dDcdc4e65a219605c112CaafEE176084cD7966D",
+  "deployer": "0x4Cd740a0384504C50324877D481958C1888d1002",
+  "explorer": "https://explorer.testnet.arc.io/address/0x5dDcdc4e65a219605c112CaafEE176084cD7966D",
+  "deployedAt": "2026-12-11"
+}

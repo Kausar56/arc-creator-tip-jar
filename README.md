@@ -4,8 +4,9 @@ Support creators with instant **USDC tips, memberships, and funding goals** — 
 [Arc](https://docs.arc.io), Circle's stablecoin-native Layer-1 where USDC is the gas token.
 Fans pay in dollars, creators receive dollars. No volatile token, no confusing conversions.
 
-> **Status:** testnet-first. The contracts and app are complete and tested; deployment to
-> Arc Testnet is the next step, then a mainnet upgrade using the same code.
+> **Status:** live on Arc Testnet. Contract:
+> [`0x5dDcdc4e65a219605c112CaafEE176084cD7966D`](https://explorer.testnet.arc.io/address/0x5dDcdc4e65a219605c112CaafEE176084cD7966D)
+> — the app reads real onchain data from it by default. Mainnet upgrade uses the same code.
 
 ## Why Arc?
 
