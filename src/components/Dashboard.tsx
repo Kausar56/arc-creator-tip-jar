@@ -57,7 +57,7 @@ function RegisterForm({ onDone }: { onDone: () => void }) {
           ))}
         </select>
       </label>
-      <button className="btn btn-amber btn-block" onClick={submit} disabled={!ready || tx.status === "pending"}>
+      <button className="btn btn-accent btn-block" onClick={submit} disabled={!ready || tx.status === "pending"}>
         Create my tip jar
       </button>
     </section>
@@ -211,7 +211,7 @@ function GoalManager({ goals, onDone }: { goals: Goal[]; onDone: () => void }) {
             </div>
             {!goal.withdrawn && !goal.cancelled && (
               <div style={{ display: "flex", gap: 8, marginTop: 12, flexWrap: "wrap" }}>
-                <button className="btn btn-amber btn-small" disabled={!funded || tx.status === "pending"}
+                <button className="btn btn-accent btn-small" disabled={!funded || tx.status === "pending"}
                   onClick={async () => { if (await sendTx("Withdrawing goal funds", "withdrawGoal", [BigInt(goal.id)])) onDone(); }}>
                   Withdraw {formatUsdc(goal.raised)}
                 </button>
@@ -337,7 +337,7 @@ export default function Dashboard() {
         <div className="empty-state">
           <h3>Connect your wallet to continue</h3>
           <p>Your wallet is your account here — it receives every tip directly.</p>
-          <button className="btn btn-amber" onClick={connect}>
+          <button className="btn btn-accent" onClick={connect}>
             Connect wallet
           </button>
         </div>

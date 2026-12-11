@@ -94,7 +94,7 @@ function TipWidget({ creator, onDone }: { creator: CreatorProfile; onDone: () =>
           placeholder="Keep up the great work!"
         />
       </label>
-      <button className="btn btn-amber btn-block" onClick={submit} disabled={busy || (Boolean(account) && !parsed)}>
+      <button className="btn btn-accent btn-block" onClick={submit} disabled={busy || (Boolean(account) && !parsed)}>
         {!account
           ? "Connect wallet to tip"
           : parsed
@@ -165,7 +165,7 @@ function Tiers({
               {formatUsdc(tier.price)} <span>/ {tier.durationDays} days</span>
             </div>
             <button
-              className={`btn ${i === 1 ? "btn-amber" : "btn-ghost"}`}
+              className={`btn ${i === 1 ? "btn-accent" : "btn-ghost"}`}
               disabled={tx.status === "pending"}
               onClick={() => buy(tier.index, tier)}
             >
@@ -244,7 +244,7 @@ function GoalCard({ goal, onDone }: { goal: Goal; onDone: () => void }) {
         </>
       )}
       {refundable && mine > 0n && (
-        <button className="btn btn-amber btn-block" style={{ marginTop: 16 }} onClick={refund} disabled={tx.status === "pending"}>
+        <button className="btn btn-accent btn-block" style={{ marginTop: 16 }} onClick={refund} disabled={tx.status === "pending"}>
           Claim my {formatUsdc(mine)} refund
         </button>
       )}

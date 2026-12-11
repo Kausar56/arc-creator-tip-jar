@@ -33,12 +33,12 @@ export function timeLeft(deadlineSeconds: number): string {
   return `${Math.max(1, Math.floor(diff / 60))} min left`;
 }
 
-/** Deterministic warm gradient per handle, for creator avatars. */
+/** Deterministic blue gradient per handle, for creator avatars. */
 export function avatarGradient(handle: string): string {
   let hash = 0;
   for (const ch of handle) hash = (hash * 31 + ch.charCodeAt(0)) >>> 0;
-  const hue = hash % 360;
-  return `linear-gradient(135deg, hsl(${hue} 72% 52%), hsl(${(hue + 48) % 360} 78% 42%))`;
+  const hue = 200 + (hash % 70);
+  return `linear-gradient(135deg, hsl(${hue} 72% 52%), hsl(${hue - 18} 85% 45%))`;
 }
 
 export function initials(name: string): string {
