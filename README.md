@@ -1,1 +1,97 @@
-# arc-creator-tip-jar
+# Arc Creator Tip Jar
+
+Support creators with instant **USDC tips, memberships, and funding goals** — built on
+[Arc](https://docs.arc.io), Circle's stablecoin-native Layer-1 where USDC is the gas token.
+Fans pay in dollars, creators receive dollars. No volatile token, no confusing conversions.
+
+> **Status:** testnet-first. The contracts and app are complete and tested; deployment to
+> Arc Testnet is the next step, then a mainnet upgrade using the same code.
+
+## Why Arc?
+
+- **USDC is the native gas token** — one balance pays for everything, amounts read like dollars.
+- **Sub-second deterministic finality** — a tip confirms almost instantly.
+- **EVM compatible** — standard Solidity, wallets, and tooling.
+
+## Features
+
+- **Creator profiles** — unique handle (`/@yourhandle`), display name, bio, category.
+- **Instant tips** — $1 / $5 / $10 or custom amount, with an optional message, sent
+  directly to the creator's wallet (non-custodial: the contract never holds tip funds).
+- **Membership tiers** — up to 3 tiers per creator (name, price, duration in days);
+  fans buy and renew, expiry is tracked onchain.
+- **Funding goals** — creators set a USDC target and deadline. Contributions are held
+  in escrow by the contract: if the target is reached the creator withdraws; if the
+  deadline passes short of the target, every contributor can claim a full refund.
+- **Supporter wall** — recent tips with messages, read from onchain events.
+- **Shareable links + QR code** — every creator page has a copyable link and QR code.
+- **Creator dashboard** — register, manage tiers and goals, see stats and recent tips.
+- **Preview mode** — with no contract address configured, the app shows clearly-labelled
+  sample creators and never pretends to send a transaction.
+
+## Quick start (local)
+
+```bash
+npm install
+npm test          # smart contract tests (Hardhat)
+npm run dev       # frontend at http://localhost:5173 (preview mode)
+```
+
+## Deploy to Arc Testnet
+
+1. Create a dedicated deployer wallet (never reuse a wallet holding real funds).
+2. Fund it with testnet USDC from the [Circle Faucet](https://faucet.circle.com)
+   (select **Arc Testnet**). USDC pays the gas on Arc.
+3. Copy `.env.example` to `.env` and set `PRIVATE_KEY` to the deployer key.
+   `.env` is gitignored — never commit it.
+4. Deploy:
+
+   ```bash
+   npm run deploy:testnet
+   ```
+
+5. Put the printed contract address in `.env` as `VITE_TIPJAR_ADDRESS`, restart
+   `npm run dev`, connect a wallet, and register the first creator profile.
+
+| Network | Chain ID | RPC | Explorer |
+| --- | --- | --- | --- |
+| Arc Testnet | `5042002` | `https://rpc.testnet.arc.io` | https://explorer.testnet.arc.io |
+| Arc Mainnet | `5042` | `https://rpc.mainnet.arc.io` | https://explorer.arc.io |
+
+## Mainnet upgrade checklist
+
+The same code runs on mainnet — only configuration changes:
+
+- [ ] Independent security review / audit of `contracts/CreatorTipJar.sol`
+- [ ] Full test suite green (`npm test`) and a testnet soak period with real usage
+- [ ] Set `CONFIRM_MAINNET=true` and run `npm run deploy:mainnet`
+      (the deploy script refuses mainnet without this explicit guard)
+- [ ] Verify the contract source on the Arc explorer
+- [ ] Set `VITE_ARC_NETWORK=mainnet` and the mainnet `VITE_TIPJAR_ADDRESS`
+- [ ] Small-value live test (register, $1 tip, membership, goal + refund) before announcing
+
+## Architecture
+
+```
+contracts/CreatorTipJar.sol   Profiles, tips, tiers, memberships, escrowed goals
+test/                         Hardhat test suite
+scripts/deploy.cjs            Guarded deploy script (testnet/mainnet)
+src/                          Vite + React + TypeScript + viem frontend
+src/lib/config.ts             Arc network config (single source of truth)
+```
+
+## Security & trust model
+
+- Tips and membership payments go **directly to the creator** — the contract never
+  custodies them, and there is no platform fee and no owner withdrawal function.
+- Goal contributions are escrowed with per-contributor accounting, pull-based
+  refunds, reentrancy protection, and checks-effects-interactions ordering.
+- The contract owner can pause *new* activity in an emergency, but pausing can never
+  block refunds or withdrawal of a successfully funded goal, and the owner cannot
+  move user funds.
+- This code has not been audited yet. Do not use it with significant mainnet funds
+  before an independent review. See [SECURITY.md](SECURITY.md).
+
+## License
+
+MIT — see [LICENSE](LICENSE).
