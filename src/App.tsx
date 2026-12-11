@@ -2,9 +2,9 @@ import { Suspense, lazy, useEffect, useMemo, useState } from "react";
 
 const CreatorPage = lazy(() => import("./components/CreatorPage"));
 const Dashboard = lazy(() => import("./components/Dashboard"));
-import { CreatorCard, NetworkStatus, PreviewNotice, TxBanner } from "./components/ui";
-import { activeChain, FAUCET_URL, isDeployed, isMainnet } from "./lib/config";
-import { fetchCreators, previewCreators } from "./lib/data";
+import { CreatorCard, NetworkStatus, TxBanner } from "./components/ui";
+import { activeChain, FAUCET_URL, isMainnet } from "./lib/config";
+import { fetchCreators } from "./lib/data";
 import { shortAddress } from "./lib/format";
 import type { CreatorProfile } from "./lib/types";
 import { useApp } from "./state";
@@ -74,10 +74,6 @@ function Explore() {
   const [loadError, setLoadError] = useState(false);
 
   useEffect(() => {
-    if (!isDeployed) {
-      setCreators(previewCreators);
-      return;
-    }
     fetchCreators()
       .then(setCreators)
       .catch(() => {
@@ -108,9 +104,7 @@ function Explore() {
           <div>
             <h2>Creators worth supporting</h2>
             <p>
-              {isDeployed
-                ? "Every profile and amount below is read live from the Arc network."
-                : "A preview of how creator pages will look once the contract is live on Arc Testnet."}
+              Every profile and amount below is read live from Arc.
             </p>
           </div>
         </div>
@@ -242,10 +236,7 @@ function Home() {
             <span>0% platform fee</span>
             <span>Instant settlement</span>
             <span>Refunds if a goal fails</span>
-            <span>{isMainnet ? "Live on Arc Mainnet" : "Live on Arc Testnet soon"}</span>
-          </div>
-          <div style={{ marginTop: 26 }}>
-            <PreviewNotice />
+            <span>{isMainnet ? "Live on Arc Mainnet" : "Live on Arc Testnet"}</span>
           </div>
         </div>
       </section>
@@ -262,9 +253,7 @@ function Footer() {
         <div>
           <strong style={{ color: "var(--ink)" }}>Jarful</strong> — a creator tip jar on Arc.
           <div>
-            {isDeployed
-              ? `Reading live data from ${activeChain.name}.`
-              : "Preview build — contract deployment to Arc Testnet is next."}
+            {`Reading live data from ${activeChain.name}.`}
           </div>
         </div>
         <nav className="footer-links" aria-label="Footer">

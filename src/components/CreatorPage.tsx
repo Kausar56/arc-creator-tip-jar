@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import QRCode from "qrcode";
-import { FAUCET_URL, isDeployed, isMainnet } from "../lib/config";
+import { FAUCET_URL, isMainnet } from "../lib/config";
 import {
   fetchContribution,
   fetchCreator,
@@ -8,14 +8,11 @@ import {
   fetchMembership,
   fetchRecentTips,
   fetchTiers,
-  previewCreators,
-  previewGoal,
-  previewTiers,
 } from "../lib/data";
 import { formatUsdc, parseUsdc, shortAddress, timeLeft } from "../lib/format";
 import type { CreatorProfile, Goal, Tier, TipEvent } from "../lib/types";
 import { useApp } from "../state";
-import { Avatar, PreviewNotice } from "./ui";
+import { Avatar } from "./ui";
 
 const PRESETS = ["1", "5", "10"];
 
@@ -192,7 +189,7 @@ function GoalCard({ goal, onDone }: { goal: Goal; onDone: () => void }) {
   const refundable = !goal.withdrawn && (goal.cancelled || (ended && !funded));
 
   useEffect(() => {
-    if (isDeployed && account && goal.id >= 0) {
+    if (account) {
       fetchContribution(goal.id, account).then(setMine).catch(() => setMine(0n));
     }
   }, [account, goal.id]);
@@ -329,14 +326,6 @@ export default function CreatorPage({ handle }: { handle: string }) {
   const [error, setError] = useState("");
 
   const load = useCallback(async () => {
-    if (!isDeployed) {
-      const found = previewCreators.find((c) => c.handle === handle) ?? null;
-      setCreator(found);
-      setTiers(previewTiers);
-      setGoals(found ? [previewGoal(handle)] : []);
-      setTips([]);
-      return;
-    }
     try {
       const found = await fetchCreator(handle);
       setCreator(found);
@@ -362,7 +351,7 @@ export default function CreatorPage({ handle }: { handle: string }) {
   }, [load]);
 
   useEffect(() => {
-    if (isDeployed && account) {
+    if (account) {
       fetchMembership(handle, account).then(setMemberUntil).catch(() => setMemberUntil(0));
     } else {
       setMemberUntil(0);
@@ -394,9 +383,6 @@ export default function CreatorPage({ handle }: { handle: string }) {
 
   return (
     <div className="wrap">
-      <div style={{ paddingTop: 22 }}>
-        <PreviewNotice compact />
-      </div>
       <header className="creator-hero">
         <Avatar name={creator.displayName} handle={creator.handle} large />
         <div>

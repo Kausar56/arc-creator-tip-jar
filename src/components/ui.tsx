@@ -1,4 +1,4 @@
-import { activeChain, explorerTxUrl, isDeployed, isMainnet } from "../lib/config";
+import { activeChain, explorerTxUrl, isMainnet } from "../lib/config";
 import { avatarGradient, formatUsdc, initials } from "../lib/format";
 import type { CreatorProfile } from "../lib/types";
 import { useApp } from "../state";
@@ -18,16 +18,11 @@ export function Avatar({ name, handle, large }: { name: string; handle: string; 
 export function NetworkStatus() {
   return (
     <span
-      className={`status-pill ${isDeployed ? "live" : "preview"}`}
-      title={
-        isDeployed
-          ? `Connected to the CreatorTipJar contract on ${activeChain.name}`
-          : "Contract not deployed yet — showing labelled preview data"
-      }
+      className="status-pill live"
+      title={`Live contract on ${activeChain.name}`}
     >
       <span className="status-dot" />
-      {isMainnet ? "Arc Mainnet" : "Arc Testnet"}
-      {isDeployed ? " · Live" : " · Preview"}
+      {isMainnet ? "Arc Mainnet" : "Arc Testnet"} · Live
     </span>
   );
 }
@@ -89,18 +84,6 @@ export function TxBanner() {
       <button className="close" onClick={clearTx} aria-label="Dismiss">
         ×
       </button>
-    </div>
-  );
-}
-
-export function PreviewNotice({ compact }: { compact?: boolean }) {
-  if (isDeployed) return null;
-  return (
-    <div className="preview-banner" role="note">
-      <strong>Preview mode.</strong>{" "}
-      {compact
-        ? "Sample creators for design preview — not real people or balances."
-        : "The contract is not deployed to Arc Testnet yet, so creators and amounts below are sample data for preview only. Once deployed, this page reads real onchain data automatically."}
     </div>
   );
 }

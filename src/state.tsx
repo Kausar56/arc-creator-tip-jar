@@ -13,7 +13,7 @@ import {
   type EIP1193Provider,
   type WalletClient,
 } from "viem";
-import { activeChain, isDeployed, tipJarAddress } from "./lib/config";
+import { activeChain, tipJarAddress } from "./lib/config";
 import { tipJarAbi } from "./lib/abi";
 import { publicClient } from "./lib/data";
 import type { TxState } from "./lib/types";
@@ -137,14 +137,6 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   const sendTx = useCallback(
     async (label: string, functionName: string, args: unknown[], value?: bigint) => {
-      if (!isDeployed) {
-        setTx({
-          status: "error",
-          label: "Preview mode",
-          message: "The contract is not deployed yet, so no transaction was sent.",
-        });
-        return false;
-      }
       const client = walletClient();
       if (!client || !account) {
         await connect();

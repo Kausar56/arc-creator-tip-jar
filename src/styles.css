@@ -70,7 +70,6 @@ button, input, select, textarea { font: inherit; }
 }
 .status-dot { width: 8px; height: 8px; border-radius: 50%; background: #a8a29e; flex: none; }
 .status-pill.live .status-dot { background: #16a34a; box-shadow: 0 0 0 3px #16a34a22; }
-.status-pill.preview .status-dot { background: var(--amber); box-shadow: 0 0 0 3px #d9770622; }
 
 /* buttons */
 .btn {
@@ -111,11 +110,6 @@ button, input, select, textarea { font: inherit; }
 }
 .hero-points span::before { content: "✓ "; color: var(--teal); font-weight: 800; }
 
-.preview-banner {
-  margin: 8px auto 0; max-width: 760px; background: #fffbeb; border: 1px dashed #f59e0b;
-  color: #92400e; border-radius: var(--radius); padding: 14px 18px; font-size: 14.5px; text-align: left;
-}
-.preview-banner strong { color: #78350f; }
 
 /* sections + cards */
 .section { padding: 44px 0; }

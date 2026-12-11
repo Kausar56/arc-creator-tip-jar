@@ -40,10 +40,8 @@ export const isMainnet = activeChain.id === arcMainnet.id;
 const TESTNET_DEPLOYMENT = "0x5dDcdc4e65a219605c112CaafEE176084cD7966D";
 export const tipJarAddress = (
   ((import.meta.env.VITE_TIPJAR_ADDRESS as string | undefined) ?? "").trim() ||
-  (isMainnet ? "" : TESTNET_DEPLOYMENT)
-) as `0x${string}` | "";
-
-export const isDeployed = /^0x[0-9a-fA-F]{40}$/.test(tipJarAddress);
+  TESTNET_DEPLOYMENT
+) as `0x${string}`;
 
 export const explorerTxUrl = (hash: string) =>
   `${activeChain.blockExplorers.default.url}/tx/${hash}`;

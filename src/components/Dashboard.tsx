@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useState } from "react";
-import { isDeployed } from "../lib/config";
 import {
   fetchCreator,
   fetchGoalsFor,
@@ -10,7 +9,6 @@ import {
 import { formatUsdc, parseUsdc, shortAddress, timeLeft } from "../lib/format";
 import type { CreatorProfile, Goal, Tier, TipEvent } from "../lib/types";
 import { useApp } from "../state";
-import { PreviewNotice } from "./ui";
 
 const CATEGORIES = ["Wildlife", "Art", "Music", "Education", "Travel", "Food", "Gaming", "Tech", "Other"];
 const HANDLE_RE = /^[a-z0-9_]{3,24}$/;
@@ -299,7 +297,7 @@ export default function Dashboard() {
   const [loading, setLoading] = useState(false);
 
   const load = useCallback(async () => {
-    if (!isDeployed || !account) return;
+    if (!account) return;
     setLoading(true);
     try {
       const mine = await fetchMyHandle(account);
@@ -335,10 +333,6 @@ export default function Dashboard() {
           <p>Your profile, memberships, goals and earnings — all on Arc.</p>
         </div>
       </div>
-      <div style={{ marginBottom: 22 }}>
-        <PreviewNotice />
-      </div>
-
       {!account ? (
         <div className="empty-state">
           <h3>Connect your wallet to continue</h3>
@@ -346,24 +340,6 @@ export default function Dashboard() {
           <button className="btn btn-amber" onClick={connect}>
             Connect wallet
           </button>
-        </div>
-      ) : !isDeployed ? (
-        <div className="dash-grid">
-          <RegisterForm onDone={load} />
-          <section className="card">
-            <h3>What happens next</h3>
-            <p className="sub">A quick tour of the creator flow.</p>
-            <ol style={{ margin: 0, paddingLeft: 20, color: "var(--ink-soft)", display: "grid", gap: 10 }}>
-              <li>Register a handle — your public page is live immediately.</li>
-              <li>Add membership tiers and a funding goal from this dashboard.</li>
-              <li>Share your link or QR code in bios and video descriptions.</li>
-              <li>Tips land in your wallet in under a second, with no platform fee.</li>
-            </ol>
-            <p className="fine-print">
-              Registration opens as soon as the contract is deployed to Arc Testnet. The form on
-              the left is a working preview of the real flow.
-            </p>
-          </section>
         </div>
       ) : loading && handle === null ? (
         <div className="skeleton" aria-busy="true" aria-label="Loading your dashboard" />
