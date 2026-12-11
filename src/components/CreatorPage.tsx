@@ -9,7 +9,7 @@ import {
   fetchRecentTips,
   fetchTiers,
 } from "../lib/data";
-import { formatUsdc, parseUsdc, shortAddress, timeLeft } from "../lib/format";
+import { countdown, formatUsdc, parseUsdc, shortAddress } from "../lib/format";
 import type { CreatorProfile, Goal, Tier, TipEvent } from "../lib/types";
 import { useApp } from "../state";
 import { Avatar } from "./ui";
@@ -182,9 +182,15 @@ function GoalCard({ goal, onDone }: { goal: Goal; onDone: () => void }) {
   const { account, connect, sendTx, tx } = useApp();
   const [amount, setAmount] = useState("10");
   const [mine, setMine] = useState<bigint>(0n);
+  const [now, setNow] = useState(Date.now());
+
+  useEffect(() => {
+    const id = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(id);
+  }, []);
   const parsed = parseUsdc(amount);
   const pct = Math.min(100, Number((goal.raised * 100n) / (goal.target || 1n)));
-  const ended = goal.deadline * 1000 <= Date.now();
+  const ended = goal.deadline * 1000 <= now;
   const funded = goal.raised >= goal.target;
   const refundable = !goal.withdrawn && (goal.cancelled || (ended && !funded));
 
@@ -225,7 +231,7 @@ function GoalCard({ goal, onDone }: { goal: Goal; onDone: () => void }) {
                 ? funded
                   ? "Funded"
                   : "Ended below target — refunds open"
-                : timeLeft(goal.deadline)}
+                : countdown(goal.deadline, now)}
         </span>
       </div>
       {!ended && !goal.withdrawn && !goal.cancelled && (
@@ -312,6 +318,28 @@ function ShareCard({ creator }: { creator: CreatorProfile }) {
           </button>
         </div>
       </div>
+      <div className="share-btns">
+        <a
+          className="btn btn-ghost btn-small"
+          href={`https://twitter.com/intent/tweet?text=${encodeURIComponent(
+            `Support ${creator.displayName} on Jarful — tip in USDC on Arc:`
+          )}&url=${encodeURIComponent(url)}`}
+          target="_blank"
+          rel="noreferrer noopener"
+        >
+          Share on X
+        </a>
+        <a
+          className="btn btn-ghost btn-small"
+          href={`https://wa.me/?text=${encodeURIComponent(
+            `Support ${creator.displayName} on Jarful — tip in USDC on Arc: ${url}`
+          )}`}
+          target="_blank"
+          rel="noreferrer noopener"
+        >
+          Share on WhatsApp
+        </a>
+      </div>
     </section>
   );
 }
@@ -360,8 +388,15 @@ export default function CreatorPage({ handle }: { handle: string }) {
 
   if (creator === undefined) {
     return (
-      <div className="wrap section" aria-busy="true">
-        <div className="skeleton" />
+      <div className="wrap section" aria-busy="true" aria-label="Loading creator page">
+        <div className="skeleton skeleton-hero" />
+        <div className="creator-layout">
+          <div className="stack">
+            <div className="skeleton" />
+            <div className="skeleton" />
+          </div>
+          <div className="skeleton" />
+        </div>
       </div>
     );
   }
@@ -391,6 +426,13 @@ export default function CreatorPage({ handle }: { handle: string }) {
             @{creator.handle} · {creator.category}
           </div>
           <p className="bio">{creator.bio}</p>
+          {memberUntil * 1000 > Date.now() && (
+            <p style={{ marginTop: 10 }}>
+              <span className="member-badge">
+                You're a member until {new Date(memberUntil * 1000).toLocaleDateString()}
+              </span>
+            </p>
+          )}
         </div>
         <div className="creator-stats" style={{ borderTop: "none", marginLeft: "auto" }}>
           <div>

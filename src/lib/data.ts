@@ -7,7 +7,7 @@ import {
 } from "viem";
 import { activeChain, tipJarAddress } from "./config";
 import { tipJarAbi } from "./abi";
-import type { CreatorProfile, Goal, Tier, TipEvent } from "./types";
+import type { ActivityItem, CreatorProfile, Goal, Tier, TipEvent } from "./types";
 
 export const publicClient: PublicClient = createPublicClient({
   chain: activeChain,
@@ -27,11 +27,15 @@ const read = (functionName: string, args: unknown[] = []) =>
 export async function fetchCreators(): Promise<CreatorProfile[]> {
   const count = Number((await read("creatorCount")) as bigint);
   if (count === 0) return [];
-  const handles = (await read("getHandles", [0n, BigInt(Math.min(count, 200))])) as string[];
-  const creators = await Promise.all(
+  const handles: string[] = [];
+  for (let offset = 0; offset < count; offset += 200) {
+    const page = (await read("getHandles", [BigInt(offset), 200n])) as string[];
+    handles.push(...page);
+    if (page.length === 0) break;
+  }
+  return Promise.all(
     handles.map(async (handle) => (await read("getCreator", [handle])) as CreatorProfile)
   );
-  return creators;
 }
 
 export async function fetchCreator(handle: string): Promise<CreatorProfile | null> {
@@ -77,34 +81,73 @@ export async function fetchGoalsFor(handle: string): Promise<Goal[]> {
   return goals;
 }
 
-export async function fetchRecentTips(handle: string): Promise<TipEvent[]> {
-  const event = tipJarAbi.find((e) => e.type === "event" && e.name === "TipSent");
-  const getLogs = (fromBlock: bigint) =>
-    (publicClient.getLogs as (params: unknown) => Promise<unknown[]>)({
-      address: tipJarAddress,
-      event,
-      args: { handle },
-      fromBlock,
-      toBlock: "latest",
-    });
-  let logs: unknown[];
-  try {
-    logs = await getLogs(0n);
-  } catch {
-    // Some RPCs cap log ranges; fall back to a recent window.
-    const latest = await publicClient.getBlockNumber();
-    logs = await getLogs(latest > 100_000n ? latest - 100_000n : 0n);
+interface RawLog {
+  eventName: string;
+  args: Record<string, unknown>;
+  transactionHash: string;
+  blockNumber: bigint;
+  logIndex: number;
+}
+
+/**
+ * Newest logs for the given events, scanning backwards in small windows.
+ * Arc's public RPC rejects ranges over ~5k blocks, so one big
+ * from-genesis query fails; windows stop early once we have enough.
+ */
+async function fetchLogs(
+  eventNames: string[],
+  limit: number,
+  args?: Record<string, unknown>
+): Promise<RawLog[]> {
+  const events = tipJarAbi.filter((e) => e.type === "event" && eventNames.includes(e.name));
+  const WINDOW = 4000n;
+  const MAX_WINDOWS = 50; // ~200k blocks of history, then we stop
+  const latest = await publicClient.getBlockNumber();
+  const found: RawLog[] = [];
+
+  // Windows go out in parallel batches; we stop after a batch once
+  // we have enough, since everything older would sort below anyway.
+  const BATCH = 10;
+  for (let start = 0; start < MAX_WINDOWS && found.length < limit; start += BATCH) {
+    const ranges: Array<{ fromBlock: bigint; toBlock: bigint }> = [];
+    for (let i = start; i < Math.min(start + BATCH, MAX_WINDOWS); i++) {
+      const toBlock = latest - WINDOW * BigInt(i);
+      if (toBlock < 0n) break;
+      ranges.push({ fromBlock: toBlock > WINDOW ? toBlock - WINDOW + 1n : 0n, toBlock });
+    }
+    if (ranges.length === 0) break;
+    const batches = await Promise.all(
+      ranges.map((range) =>
+        (publicClient.getLogs as (params: unknown) => Promise<RawLog[]>)({
+          address: tipJarAddress,
+          events,
+          args,
+          ...range,
+        })
+      )
+    );
+    for (const logs of batches) found.push(...logs);
+    if (ranges[ranges.length - 1].fromBlock === 0n) break;
   }
-  return (logs as Array<{ args: { from: string; amount: bigint; message: string }; transactionHash: string; blockNumber: bigint }>)
-    .map((log) => ({
-      from: log.args.from,
-      amount: log.args.amount,
-      message: log.args.message,
-      txHash: log.transactionHash,
-      blockNumber: log.blockNumber,
-    }))
-    .reverse()
-    .slice(0, 30);
+
+  return found.sort((a, b) =>
+    a.blockNumber === b.blockNumber
+      ? b.logIndex - a.logIndex
+      : a.blockNumber > b.blockNumber
+        ? -1
+        : 1
+  );
+}
+
+export async function fetchRecentTips(handle: string): Promise<TipEvent[]> {
+  const logs = await fetchLogs(["TipSent"], 30, { handle });
+  return logs.slice(0, 30).map((log) => ({
+    from: log.args.from as string,
+    amount: log.args.amount as bigint,
+    message: log.args.message as string,
+    txHash: log.transactionHash,
+    blockNumber: log.blockNumber,
+  }));
 }
 
 export async function fetchMyHandle(account: string): Promise<string> {
@@ -119,4 +162,122 @@ export async function fetchMembership(handle: string, account: string) {
 
 export async function fetchContribution(goalId: number, account: string): Promise<bigint> {
   return (await read("contributionOf", [BigInt(goalId), account])) as bigint;
+}
+
+/**
+ * Latest onchain activity across every creator: tips, memberships,
+ * new goals and goal contributions, newest first.
+ *
+ * Handles are indexed strings in the events, so the log only carries
+ * keccak256(handle). We resolve it by hashing the handles we know.
+ */
+export async function fetchActivity(creators: CreatorProfile[]): Promise<ActivityItem[]> {
+  const byHandleHash = new Map(
+    creators.map((c) => [keccak256(toBytes(c.handle)).toLowerCase(), c])
+  );
+  const resolve = (hash: unknown) =>
+    typeof hash === "string" ? byHandleHash.get(hash.toLowerCase()) ?? null : null;
+
+  const logs = await fetchLogs(
+    ["TipSent", "MembershipPurchased", "GoalCreated", "GoalContribution"],
+    12
+  );
+  const tips = logs.filter((l) => l.eventName === "TipSent");
+  const memberships = logs.filter((l) => l.eventName === "MembershipPurchased");
+  const goals = logs.filter((l) => l.eventName === "GoalCreated");
+  const contributions = logs.filter((l) => l.eventName === "GoalContribution");
+
+  const goalCreator = new Map<number, CreatorProfile | null>();
+  await Promise.all(
+    [...new Set(contributions.map((l) => Number(l.args.goalId)))].map(async (goalId) => {
+      try {
+        const g = (await read("getGoal", [BigInt(goalId)])) as { creatorKey: string };
+        goalCreator.set(goalId, resolve(g.creatorKey));
+      } catch {
+        goalCreator.set(goalId, null);
+      }
+    })
+  );
+
+  const base = (log: RawLog) => ({
+    txHash: log.transactionHash,
+    blockNumber: log.blockNumber,
+    logIndex: log.logIndex,
+    timestamp: null as number | null,
+  });
+
+  const items: ActivityItem[] = [
+    ...tips.map((log) => {
+      const c = resolve(log.args.handle);
+      return {
+        ...base(log),
+        kind: "tip" as const,
+        handle: c?.handle ?? null,
+        displayName: c?.displayName ?? null,
+        from: log.args.from as string,
+        amount: log.args.amount as bigint,
+        note: (log.args.message as string) || "",
+      };
+    }),
+    ...memberships.map((log) => {
+      const c = resolve(log.args.handle);
+      return {
+        ...base(log),
+        kind: "membership" as const,
+        handle: c?.handle ?? null,
+        displayName: c?.displayName ?? null,
+        from: log.args.member as string,
+        amount: log.args.price as bigint,
+        note: "",
+      };
+    }),
+    ...goals.map((log) => {
+      const c = resolve(log.args.handle);
+      return {
+        ...base(log),
+        kind: "goal" as const,
+        handle: c?.handle ?? null,
+        displayName: c?.displayName ?? null,
+        from: log.args.creator as string,
+        amount: log.args.target as bigint,
+        note: (log.args.title as string) || "",
+      };
+    }),
+    ...contributions.map((log) => {
+      const c = goalCreator.get(Number(log.args.goalId)) ?? null;
+      return {
+        ...base(log),
+        kind: "contribution" as const,
+        handle: c?.handle ?? null,
+        displayName: c?.displayName ?? null,
+        from: log.args.contributor as string,
+        amount: log.args.amount as bigint,
+        note: "",
+      };
+    }),
+  ]
+    .sort((a, b) =>
+      a.blockNumber === b.blockNumber
+        ? b.logIndex - a.logIndex
+        : a.blockNumber > b.blockNumber
+          ? -1
+          : 1
+    )
+    .slice(0, 12);
+
+  // One block lookup per distinct block, for "x ago" labels.
+  const blocks = [...new Set(items.map((i) => i.blockNumber))];
+  const times = new Map<bigint, number>();
+  await Promise.all(
+    blocks.map(async (blockNumber) => {
+      try {
+        const block = await publicClient.getBlock({ blockNumber });
+        times.set(blockNumber, Number(block.timestamp));
+      } catch {
+        /* label just stays empty */
+      }
+    })
+  );
+  for (const item of items) item.timestamp = times.get(item.blockNumber) ?? null;
+  return items;
 }

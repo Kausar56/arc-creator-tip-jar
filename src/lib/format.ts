@@ -49,3 +49,26 @@ export function initials(name: string): string {
     .map((w) => w[0]!.toUpperCase())
     .join("");
 }
+
+/** Live countdown for a goal deadline, e.g. "3d 4h left", "9m 12s left". */
+export function countdown(deadlineSeconds: number, nowMs: number): string {
+  const diff = deadlineSeconds - Math.floor(nowMs / 1000);
+  if (diff <= 0) return "ended";
+  const d = Math.floor(diff / 86400);
+  const h = Math.floor((diff % 86400) / 3600);
+  const m = Math.floor((diff % 3600) / 60);
+  const sec = diff % 60;
+  if (d >= 1) return `${d}d ${h}h left`;
+  if (h >= 1) return `${h}h ${m}m left`;
+  if (m >= 1) return `${m}m ${sec}s left`;
+  return `${sec}s left`;
+}
+
+export function timeAgo(unixSeconds: number): string {
+  const diff = Math.max(0, Math.floor(Date.now() / 1000) - unixSeconds);
+  if (diff < 60) return "just now";
+  if (diff < 3600) return `${Math.floor(diff / 60)}m ago`;
+  if (diff < 86400) return `${Math.floor(diff / 3600)}h ago`;
+  const days = Math.floor(diff / 86400);
+  return days === 1 ? "1 day ago" : `${days} days ago`;
+}

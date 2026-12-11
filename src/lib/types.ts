@@ -36,6 +36,21 @@ export interface TipEvent {
   blockNumber: bigint;
 }
 
+export interface ActivityItem {
+  kind: "tip" | "membership" | "goal" | "contribution";
+  /** Creator handle when it can be resolved from the event, else null. */
+  handle: string | null;
+  displayName: string | null;
+  from: string;
+  amount: bigint | null;
+  /** Tip message or goal title, when the event carries one. */
+  note: string;
+  txHash: string;
+  blockNumber: bigint;
+  logIndex: number;
+  timestamp: number | null; // unix seconds, from the block
+}
+
 export type TxState =
   | { status: "idle" }
   | { status: "pending"; label: string }

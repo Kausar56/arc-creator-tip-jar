@@ -262,6 +262,14 @@ label.field input, label.field textarea, label.field select { margin-top: 7px; f
 .activity-list strong { color: var(--ink); }
 .activity-amount { font-weight: 800; color: var(--cyan); white-space: nowrap; }
 .activity-list a { margin-left: auto; font-size: 13px; font-weight: 700; text-decoration: none; white-space: nowrap; }
+.live-grid { display: grid; grid-template-columns: 1.6fr 1fr; gap: 22px; align-items: start; }
+.muted-note { color: var(--muted); margin: 0; font-size: 14.5px; }
+.activity-time { color: var(--muted); font-size: 13px; }
+.top-name { color: var(--ink); font-weight: 700; text-decoration: none; }
+.top-name:hover { color: var(--cyan); }
+.skeleton-tile { min-height: 104px; }
+.skeleton-row { min-height: 44px; margin-bottom: 10px; }
+.skeleton-hero { min-height: 120px; margin-bottom: 22px; }
 .rank-badge {
   flex: none; font-size: 12px; font-weight: 800; color: #04101f; background: var(--accent);
   border-radius: 999px; padding: 4px 10px;
@@ -302,7 +310,7 @@ label.field input, label.field textarea, label.field select { margin-top: 7px; f
 .footer-links a:hover { color: var(--cyan); }
 
 @media (max-width: 900px) {
-  .creator-layout, .dash-grid { grid-template-columns: 1fr; }
+  .creator-layout, .dash-grid, .live-grid { grid-template-columns: 1fr; }
   .main-nav { order: 3; width: 100%; margin-left: 0; }
 }
 @media (max-width: 560px) {

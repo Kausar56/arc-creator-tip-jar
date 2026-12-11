@@ -3,10 +3,10 @@ import { Suspense, lazy, useEffect, useMemo, useState } from "react";
 const CreatorPage = lazy(() => import("./components/CreatorPage"));
 const Dashboard = lazy(() => import("./components/Dashboard"));
 import { CreatorCard, NetworkStatus, TxBanner } from "./components/ui";
-import { activeChain, FAUCET_URL, isMainnet, tipJarAddress, explorerAddressUrl } from "./lib/config";
-import { fetchCreators } from "./lib/data";
-import { shortAddress } from "./lib/format";
-import type { CreatorProfile } from "./lib/types";
+import { activeChain, FAUCET_URL, isMainnet, tipJarAddress, explorerAddressUrl, explorerTxUrl } from "./lib/config";
+import { fetchActivity, fetchCreators } from "./lib/data";
+import { formatUsdc, shortAddress, timeAgo } from "./lib/format";
+import type { ActivityItem, CreatorProfile } from "./lib/types";
 import { useApp } from "./state";
 
 function useHashRoute(): string {
@@ -161,20 +161,15 @@ function Why() {
   );
 }
 
-function Explore() {
-  const [creators, setCreators] = useState<CreatorProfile[] | null>(null);
+function Explore({
+  creators,
+  loadError,
+}: {
+  creators: CreatorProfile[] | null;
+  loadError: boolean;
+}) {
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState("All");
-  const [loadError, setLoadError] = useState(false);
-
-  useEffect(() => {
-    fetchCreators()
-      .then(setCreators)
-      .catch(() => {
-        setLoadError(true);
-        setCreators([]);
-      });
-  }, []);
 
   const categories = useMemo(
     () => ["All", ...Array.from(new Set((creators ?? []).map((c) => c.category)))],
@@ -258,6 +253,153 @@ function Explore() {
   );
 }
 
+function activityText(item: ActivityItem): string {
+  const who = shortAddress(item.from);
+  const creator = item.displayName ?? "a creator";
+  switch (item.kind) {
+    case "tip":
+      return `${who} tipped ${creator}`;
+    case "membership":
+      return `${who} joined ${creator}'s membership`;
+    case "goal":
+      return `${creator} started a funding goal`;
+    case "contribution":
+      return `${who} backed ${creator}'s goal`;
+  }
+}
+
+/** Real numbers and recent events, read straight from the contract. */
+function LiveSection({ creators }: { creators: CreatorProfile[] | null }) {
+  const [activity, setActivity] = useState<ActivityItem[] | null>(null);
+  const [activityError, setActivityError] = useState(false);
+
+  useEffect(() => {
+    if (!creators) return;
+    fetchActivity(creators)
+      .then(setActivity)
+      .catch(() => {
+        setActivityError(true);
+        setActivity([]);
+      });
+  }, [creators]);
+
+  const stats = useMemo(() => {
+    const list = creators ?? [];
+    return {
+      creators: list.length,
+      tips: list.reduce((n, c) => n + Number(c.tipCount), 0),
+      tipped: list.reduce((n, c) => n + c.totalTipsReceived, 0n),
+      supporters: list.reduce((n, c) => n + Number(c.supporterCount), 0),
+    };
+  }, [creators]);
+
+  const top = useMemo(
+    () =>
+      [...(creators ?? [])]
+        .filter((c) => c.totalTipsReceived > 0n)
+        .sort((a, b) => (a.totalTipsReceived > b.totalTipsReceived ? -1 : 1))
+        .slice(0, 5),
+    [creators]
+  );
+
+  return (
+    <section className="section" aria-label="Live on Arc">
+      <div className="wrap">
+        <div className="section-head">
+          <h2>Live on Arc</h2>
+          <p>Every number here is read from the contract. Nothing is made up.</p>
+        </div>
+
+        <div className="stat-tiles" aria-busy={creators === null}>
+          {creators === null ? (
+            [0, 1, 2, 3].map((i) => <div key={i} className="skeleton skeleton-tile" />)
+          ) : (
+            <>
+              <div className="stat-tile">
+                <div className="value">{stats.creators}</div>
+                <div className="label">Creators</div>
+              </div>
+              <div className="stat-tile">
+                <div className="value">{stats.tips}</div>
+                <div className="label">Tips sent</div>
+              </div>
+              <div className="stat-tile">
+                <div className="value">{formatUsdc(stats.tipped)}</div>
+                <div className="label">USDC tipped</div>
+              </div>
+              <div className="stat-tile">
+                <div className="value">{stats.supporters}</div>
+                <div className="label">Supporters</div>
+              </div>
+            </>
+          )}
+        </div>
+
+        <div className={top.length > 0 ? "live-grid" : undefined}>
+          <div className="card">
+            <h3>Recent activity</h3>
+            {activity === null ? (
+              <div aria-busy="true" aria-label="Loading activity">
+                {[0, 1, 2].map((i) => (
+                  <div key={i} className="skeleton skeleton-row" />
+                ))}
+              </div>
+            ) : activityError ? (
+              <p className="muted-note">Could not load activity from Arc just now.</p>
+            ) : activity.length === 0 ? (
+              <p className="muted-note">
+                Nothing yet. The first tip, membership or goal will show up here the moment it
+                happens.
+              </p>
+            ) : (
+              <ul className="activity-list">
+                {activity.map((item) => (
+                  <li key={`${item.txHash}-${item.logIndex}`}>
+                    <span>
+                      <strong>{activityText(item)}</strong>
+                      {item.note && item.kind !== "goal" ? ` — “${item.note}”` : ""}
+                      {item.note && item.kind === "goal" ? `: ${item.note}` : ""}
+                      {item.timestamp && (
+                        <span className="activity-time"> · {timeAgo(item.timestamp)}</span>
+                      )}
+                    </span>
+                    {item.amount !== null && (
+                      <span className="activity-amount">{formatUsdc(item.amount)}</span>
+                    )}
+                    <a href={explorerTxUrl(item.txHash)} target="_blank" rel="noreferrer">
+                      View tx
+                    </a>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+
+          {top.length > 0 && (
+            <div className="card">
+              <h3>Top creators</h3>
+              <ul className="activity-list">
+                {top.map((creator, i) => (
+                  <li key={creator.handle}>
+                    <span className="rank-badge">#{i + 1}</span>
+                    <span>
+                      <a className="top-name" href={`#/@${creator.handle}`}>
+                        {creator.displayName}
+                      </a>
+                      <span className="activity-time"> · @{creator.handle}</span>
+                    </span>
+                    <span className="activity-amount">{formatUsdc(creator.totalTipsReceived)}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </div>
+      </div>
+    </section>
+  );
+}
+
 function Faq() {
   return (
     <section className="section" aria-label="Frequently asked questions">
@@ -289,12 +431,25 @@ function Faq() {
 }
 
 function Home() {
+  const [creators, setCreators] = useState<CreatorProfile[] | null>(null);
+  const [loadError, setLoadError] = useState(false);
+
+  useEffect(() => {
+    fetchCreators()
+      .then(setCreators)
+      .catch(() => {
+        setLoadError(true);
+        setCreators([]);
+      });
+  }, []);
+
   return (
     <>
       <Hero />
+      <LiveSection creators={creators} />
       <HowItWorks />
       <Why />
-      <Explore />
+      <Explore creators={creators} loadError={loadError} />
       <Faq />
     </>
   );
