@@ -1,4 +1,5 @@
 require("@nomicfoundation/hardhat-ethers");
+require("@nomicfoundation/hardhat-chai-matchers");
 
 // Load .env manually (no extra dependency). Never commit .env.
 const fs = require("fs");
