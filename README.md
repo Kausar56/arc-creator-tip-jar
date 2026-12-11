@@ -1,4 +1,4 @@
-# Arc Creator Tip Jar
+# Jarful — Creator Tip Jar on Arc
 
 Support creators with instant **USDC tips, memberships, and funding goals** — built on
 [Arc](https://docs.arc.io), Circle's stablecoin-native Layer-1 where USDC is the gas token.
@@ -91,6 +91,13 @@ src/lib/config.ts             Arc network config (single source of truth)
   move user funds.
 - This code has not been audited yet. Do not use it with significant mainnet funds
   before an independent review. See [SECURITY.md](SECURITY.md).
+
+## Project docs
+
+- [docs/PRESENTATION.md](docs/PRESENTATION.md) — pitch, demo flow and FAQ for presenting Jarful
+- [docs/AUDIT.md](docs/AUDIT.md) — website audit findings and fixes
+- [SECURITY.md](SECURITY.md) — trust model and safeguards
+- [CONTRIBUTING.md](CONTRIBUTING.md) — how to help
 
 ## License
 

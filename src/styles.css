@@ -2,7 +2,7 @@
 :root {
   --ink: #1c1917;
   --ink-soft: #44403c;
-  --muted: #78716c;
+  --muted: #6f6a64;
   --paper: #faf6ef;
   --card: #ffffff;
   --line: #e7ded0;
@@ -84,8 +84,8 @@ button, input, select, textarea { font: inherit; }
 .btn:disabled { opacity: 0.55; cursor: not-allowed; transform: none; }
 .btn-primary { background: var(--ink); color: #fff; }
 .btn-primary:hover { background: #292524; }
-.btn-amber { background: linear-gradient(145deg, #f59e0b, #d97706); color: #fff; box-shadow: 0 10px 22px -12px #d97706aa; }
-.btn-amber:hover { background: linear-gradient(145deg, #d97706, #b45309); }
+.btn-amber { background: linear-gradient(145deg, #d97706, #b45309); color: #fff; box-shadow: 0 10px 22px -12px #d97706aa; }
+.btn-amber:hover { background: linear-gradient(145deg, #b45309, #92400e); }
 .btn-ghost { background: var(--card); border-color: var(--line); color: var(--ink); }
 .btn-ghost:hover { border-color: #d6c7ae; }
 .btn-small { padding: 8px 14px; font-size: 13.5px; }
