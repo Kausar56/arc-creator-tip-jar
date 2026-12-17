@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import QRCode from "qrcode";
-import { FAUCET_URL, isMainnet } from "../lib/config";
+import { explorerTxUrl, FAUCET_URL, isMainnet } from "../lib/config";
 import {
   fetchContribution,
   fetchCreator,
@@ -20,8 +20,9 @@ function TipWidget({ creator, onDone }: { creator: CreatorProfile; onDone: () =>
   const { account, connect, sendTx, tx } = useApp();
   const [amount, setAmount] = useState("5");
   const [custom, setCustom] = useState("");
+  const [customMode, setCustomMode] = useState(false);
   const [message, setMessage] = useState("");
-  const effective = custom.trim() ? custom : amount;
+  const effective = customMode ? custom : amount;
   const parsed = parseUsdc(effective);
   const busy = tx.status === "pending";
   const messageBytes = byteLength(message.trim());
@@ -40,6 +41,7 @@ function TipWidget({ creator, onDone }: { creator: CreatorProfile; onDone: () =>
     if (ok) {
       setMessage("");
       setCustom("");
+      setCustomMode(false);
       onDone();
     }
   }
@@ -55,36 +57,38 @@ function TipWidget({ creator, onDone }: { creator: CreatorProfile; onDone: () =>
           <button
             key={p}
             type="button"
-            className={`amount-btn ${!custom && amount === p ? "active" : ""}`}
+            className={`amount-btn ${!customMode && amount === p ? "active" : ""}`}
             onClick={() => {
               setAmount(p);
-              setCustom("");
+              setCustomMode(false);
             }}
-            aria-pressed={!custom && amount === p}
+            aria-pressed={!customMode && amount === p}
           >
             ${p}
           </button>
         ))}
         <button
           type="button"
-          className={`amount-btn ${custom ? "active" : ""}`}
-          onClick={() => setCustom(custom || "20")}
-          aria-pressed={Boolean(custom)}
+          className={`amount-btn ${customMode ? "active" : ""}`}
+          onClick={() => setCustomMode(true)}
+          aria-pressed={customMode}
         >
           Custom
         </button>
       </div>
-      {custom !== "" && (
+      {customMode && (
         <label className="field">
           Custom amount (USDC)
           <input
-            type="number"
-            min="0.01"
-            step="0.01"
+            type="text"
             value={custom}
             onChange={(e) => setCustom(e.target.value)}
             inputMode="decimal"
+            placeholder="20"
+            autoFocus
+            aria-invalid={custom !== "" && !parsed}
           />
+          {custom !== "" && !parsed && <span className="hint hint-error">Enter an amount like 2.50</span>}
         </label>
       )}
       <label className="field">
@@ -160,7 +164,7 @@ function Tiers({
         Back {creator.displayName} with a membership.{" "}
         {isMember && (
           <span className="member-badge">
-            You're a member until {new Date(memberUntil * 1000).toLocaleDateString()}
+            You're a member until {new Date(memberUntil * 1000).toLocaleDateString()} ({Math.max(1, Math.ceil((memberUntil * 1000 - Date.now()) / 86400000))} days left)
           </span>
         )}
       </p>
@@ -254,8 +258,13 @@ function GoalCard({ goal, onDone }: { goal: Goal; onDone: () => void }) {
         <>
           <label className="field" style={{ marginTop: 16 }}>
             Your contribution (USDC)
-            <input type="number" min="0.01" step="0.01" value={amount} onChange={(e) => setAmount(e.target.value)} inputMode="decimal" />
+            <input type="text" value={amount} onChange={(e) => setAmount(e.target.value)} inputMode="decimal" aria-invalid={amount !== "" && !parsed} />
           </label>
+          {remaining > 0n && (
+            <button type="button" className="link-btn" onClick={() => setAmount(String(Number(remaining) / 1e18))}>
+              Fill the remaining {formatUsdc(remaining)}
+            </button>
+          )}
           <button className="btn btn-primary btn-block" onClick={contribute} disabled={tx.status === "pending" || (Boolean(account) && !parsed)}>
             {account ? "Contribute to this goal" : "Connect wallet to contribute"}
           </button>
@@ -292,7 +301,12 @@ function SupporterWall({ tips }: { tips: TipEvent[] }) {
             <li key={`${tip.txHash}-${tip.logIndex}`}>
               <span className="supporter-amount">{formatUsdc(tip.amount)}</span>
               <span className="supporter-msg">{tip.message || "Sent a tip"}</span>
-              <span className="supporter-from">{shortAddress(tip.from)}</span>
+              <span className="supporter-from">
+                {shortAddress(tip.from)}{" "}
+                <a href={explorerTxUrl(tip.txHash)} target="_blank" rel="noreferrer" aria-label="View this tip on the Arc explorer">
+                  ↗
+                </a>
+              </span>
             </li>
           ))}
         </ul>
@@ -309,7 +323,7 @@ function ShareCard({ creator }: { creator: CreatorProfile }) {
     [creator.handle]
   );
   useEffect(() => {
-    QRCode.toDataURL(url, { width: 232, margin: 1, color: { dark: "#1c1917", light: "#ffffff" } })
+    QRCode.toDataURL(url, { width: 232, margin: 1, color: { dark: "#050a14", light: "#ffffff" } })
       .then(setQr)
       .catch(() => setQr(""));
   }, [url]);
@@ -320,7 +334,19 @@ function ShareCard({ creator }: { creator: CreatorProfile }) {
       setCopied(true);
       setTimeout(() => setCopied(false), 2000);
     } catch {
-      /* clipboard unavailable; the input stays selectable */
+      setCopied(false);
+    }
+  }
+
+  async function nativeShare() {
+    try {
+      await navigator.share({
+        title: `${creator.displayName} on Jarful`,
+        text: `Support ${creator.displayName} — tip in USDC on Arc:`,
+        url,
+      });
+    } catch {
+      /* user closed the share sheet */
     }
   }
 
@@ -338,6 +364,11 @@ function ShareCard({ creator }: { creator: CreatorProfile }) {
         </div>
       </div>
       <div className="share-btns">
+        {"share" in navigator && (
+          <button type="button" className="btn btn-accent btn-small" onClick={nativeShare}>
+            Share…
+          </button>
+        )}
         <a
           className="btn btn-ghost btn-small"
           href={`https://twitter.com/intent/tweet?text=${encodeURIComponent(
@@ -460,7 +491,7 @@ export default function CreatorPage({ handle }: { handle: string }) {
           {memberUntil * 1000 > Date.now() && (
             <p style={{ marginTop: 10 }}>
               <span className="member-badge">
-                You're a member until {new Date(memberUntil * 1000).toLocaleDateString()}
+                You're a member until {new Date(memberUntil * 1000).toLocaleDateString()} ({Math.max(1, Math.ceil((memberUntil * 1000 - Date.now()) / 86400000))} days left)
               </span>
             </p>
           )}
@@ -478,14 +509,14 @@ export default function CreatorPage({ handle }: { handle: string }) {
       </header>
 
       <div className="creator-layout">
-        <div className="stack">
+        <div className="stack stack-main">
           {sortedGoals.map((goal) => (
             <GoalCard key={goal.id} goal={goal} onDone={load} />
           ))}
           <Tiers creator={creator} tiers={tiers} memberUntil={memberUntil} onDone={load} />
           <SupporterWall tips={tips} />
         </div>
-        <div className="stack">
+        <div className="stack stack-side">
           <TipWidget creator={creator} onDone={load} />
           <ShareCard creator={creator} />
         </div>

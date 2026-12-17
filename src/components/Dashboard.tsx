@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import {
   fetchCreator,
   fetchGoalsFor,
+  fetchHandleTaken,
   fetchMyHandle,
   fetchRecentTips,
   fetchTiers,
@@ -14,15 +15,35 @@ import { useApp } from "../state";
 const CATEGORIES = ["Wildlife", "Art", "Music", "Education", "Travel", "Food", "Gaming", "Tech", "Other"];
 
 function RegisterForm({ onDone }: { onDone: () => void }) {
-  const { sendTx, tx } = useApp();
+  const { account, sendTx, tx } = useApp();
   const [handle, setHandle] = useState("");
   const [displayName, setDisplayName] = useState("");
   const [bio, setBio] = useState("");
   const [category, setCategory] = useState(CATEGORIES[0]);
   const problem = handleProblem(handle);
   const handleOk = handle.length > 0 && !problem;
+  const [availability, setAvailability] = useState<"unknown" | "checking" | "free" | "taken">("unknown");
+
+  useEffect(() => {
+    if (!handleOk) {
+      setAvailability("unknown");
+      return;
+    }
+    setAvailability("checking");
+    let cancelled = false;
+    const timer = setTimeout(() => {
+      fetchHandleTaken(handle)
+        .then((taken) => { if (!cancelled) setAvailability(taken ? "taken" : "free"); })
+        .catch(() => { if (!cancelled) setAvailability("unknown"); });
+    }, 450);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [handle, handleOk]);
   const ready =
     handleOk &&
+    availability !== "taken" &&
     displayName.trim().length > 0 &&
     byteLength(displayName.trim()) <= 64 &&
     byteLength(bio.trim()) <= 280;
@@ -37,14 +58,46 @@ function RegisterForm({ onDone }: { onDone: () => void }) {
   return (
     <section className="card" aria-label="Create your creator profile">
       <h2>Open your tip jar</h2>
-      <p className="sub">One profile per wallet. Your handle becomes your public link.</p>
+      <p className="sub">
+        One profile per wallet. Your handle becomes your public link, and tips land in the
+        wallet you connect with — you can point payouts elsewhere later.
+      </p>
       <label className="field">
-        Handle
+        Your Jarful username
         <span className="hint">
+          This is your Jarful name, not Twitter. Fans will find you at this link.
           3–24 characters: lowercase letters, numbers, underscore.
-          {problem ? ` ${problem}` : handle ? ` Your link will end with #/@${handle}` : ""}
+          {problem
+            ? ` ${problem}`
+            : availability === "checking"
+              ? " Checking availability…"
+              : availability === "taken"
+                ? " That handle is taken — try another."
+                : availability === "free"
+                  ? ` @${handle} is available.`
+                  : ""}
         </span>
-        <input type="text" value={handle} onChange={(e) => setHandle(e.target.value.toLowerCase().trim())} placeholder="savannakin" autoComplete="off" />
+        <input
+          type="text"
+          value={handle}
+          onChange={(e) =>
+            // People paste "@name" from socials; just take the name part.
+            setHandle(e.target.value.replace(/^@+/, "").toLowerCase().replace(/\s+/g, ""))
+          }
+          placeholder="savannakin"
+          autoComplete="off"
+          spellCheck={false}
+          aria-invalid={handle !== "" && !handleOk}
+        />
+        {handle && (
+          <span className="hint link-preview">
+            Your public link:{" "}
+            <strong>
+              {window.location.origin}
+              {window.location.pathname}#/@{handle}
+            </strong>
+          </span>
+        )}
       </label>
       <label className="field">
         Display name <span className="hint">{byteLength(displayName.trim())}/64 bytes</span>
@@ -65,12 +118,20 @@ function RegisterForm({ onDone }: { onDone: () => void }) {
       <button className="btn btn-accent btn-block" onClick={submit} disabled={!ready || tx.status === "pending"}>
         Create my tip jar
       </button>
+      {account && (
+        <p className="fine-print wallet-note">
+          Tips will go directly to this wallet: <strong>{shortAddress(account)}</strong> — the
+          one you connected with. You can move payouts to another wallet later.
+        </p>
+      )}
     </section>
   );
 }
 
 function ProfileEditor({ creator, onDone }: { creator: CreatorProfile; onDone: () => void }) {
   const { sendTx, tx } = useApp();
+  const [payout, setPayout] = useState("");
+  const [confirmPayout, setConfirmPayout] = useState(false);
   const [displayName, setDisplayName] = useState(creator.displayName);
   const [bio, setBio] = useState(creator.bio);
   const [category, setCategory] = useState(creator.category);
@@ -105,6 +166,55 @@ function ProfileEditor({ creator, onDone }: { creator: CreatorProfile; onDone: (
       >
         Save changes
       </button>
+      <div className="payout-box">
+        <h4>Payout wallet</h4>
+        <p className="sub">
+          Tips and memberships go to <strong>{shortAddress(creator.payout)}</strong>. Move them
+          to another wallet (for example a cold wallet) any time.
+        </p>
+        <label className="field">
+          New payout address
+          <input
+            type="text"
+            value={payout}
+            onChange={(e) => { setPayout(e.target.value.trim()); setConfirmPayout(false); }}
+            placeholder="0x…"
+            autoComplete="off"
+            spellCheck={false}
+            aria-invalid={payout !== "" && !isAddress(payout)}
+          />
+          {payout !== "" && !isAddress(payout) && (
+            <span className="hint hint-error">That is not a valid wallet address.</span>
+          )}
+        </label>
+        {isAddress(payout) && payout.toLowerCase() !== creator.payout.toLowerCase() && (
+          confirmPayout ? (
+            <div className="confirm-row">
+              <span>Send future payouts to {shortAddress(payout)}?</span>
+              <button
+                className="btn btn-accent btn-small"
+                disabled={tx.status === "pending"}
+                onClick={async () => {
+                  if (await sendTx("Updating payout wallet", "setPayoutAddress", [payout])) {
+                    setPayout("");
+                    setConfirmPayout(false);
+                    onDone();
+                  }
+                }}
+              >
+                Yes, update
+              </button>
+              <button className="btn btn-ghost btn-small" onClick={() => setConfirmPayout(false)}>
+                Keep current
+              </button>
+            </div>
+          ) : (
+            <button className="btn btn-ghost btn-small" onClick={() => setConfirmPayout(true)}>
+              Update payout wallet
+            </button>
+          )
+        )}
+      </div>
     </section>
   );
 }
@@ -192,6 +302,7 @@ function TierEditor({ tiers, onDone }: { tiers: Tier[]; onDone: () => void }) {
 
 function GoalManager({ goals, onDone }: { goals: Goal[]; onDone: () => void }) {
   const { sendTx, tx } = useApp();
+  const [confirmCancel, setConfirmCancel] = useState<number | null>(null);
   const [title, setTitle] = useState("");
   const [target, setTarget] = useState("500");
   const [days, setDays] = useState("30");
@@ -230,10 +341,28 @@ function GoalManager({ goals, onDone }: { goals: Goal[]; onDone: () => void }) {
                   onClick={async () => { if (await sendTx("Withdrawing goal funds", "withdrawGoal", [BigInt(goal.id)])) onDone(); }}>
                   Withdraw {formatUsdc(goal.raised)}
                 </button>
-                <button className="btn btn-ghost btn-small" disabled={tx.status === "pending"}
-                  onClick={async () => { if (await sendTx("Cancelling goal", "cancelGoal", [BigInt(goal.id)])) onDone(); }}>
-                  Cancel goal
-                </button>
+                {confirmCancel === goal.id ? (
+                  <>
+                    <span className="confirm-text">Cancel and open refunds?</span>
+                    <button className="btn btn-accent btn-small" disabled={tx.status === "pending"}
+                      onClick={async () => {
+                        if (await sendTx("Cancelling goal", "cancelGoal", [BigInt(goal.id)])) {
+                          setConfirmCancel(null);
+                          onDone();
+                        }
+                      }}>
+                      Yes, cancel
+                    </button>
+                    <button className="btn btn-ghost btn-small" onClick={() => setConfirmCancel(null)}>
+                      Keep goal
+                    </button>
+                  </>
+                ) : (
+                  <button className="btn btn-ghost btn-small" disabled={tx.status === "pending"}
+                    onClick={() => setConfirmCancel(goal.id)}>
+                    Cancel goal
+                  </button>
+                )}
               </div>
             )}
           </div>
@@ -360,9 +489,14 @@ export default function Dashboard() {
     <div className="wrap section">
       <div className="section-head">
         <div>
-          <h2>Creator dashboard</h2>
+          <h1 className="page-title">Creator dashboard</h1>
           <p>Your profile, memberships, goals and earnings — all on Arc.</p>
         </div>
+        {creator && (
+          <a className="btn btn-ghost" href={`#/@${creator.handle}`}>
+            View my page ↗
+          </a>
+        )}
       </div>
       {!account ? (
         <div className="empty-state">
@@ -386,6 +520,16 @@ export default function Dashboard() {
         </div>
       ) : (
         <>
+          {creator.tipCount === 0n && (
+            <section className="card checklist" aria-label="Getting started">
+              <h3>Three steps to your first tip</h3>
+              <ol>
+                <li>Share your link <a href={`#/@${creator.handle}`}>#/@{creator.handle}</a> in your bio or video description.</li>
+                <li>Add a membership tier below so loyal fans can back you monthly.</li>
+                <li>Start a funding goal for something specific — fans love a target.</li>
+              </ol>
+            </section>
+          )}
           <Stats creator={creator} tips={tips} />
           <div className="dash-grid">
             <div className="stack">

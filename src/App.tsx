@@ -78,7 +78,7 @@ function Hero() {
           paid instantly, with no platform cut.
         </p>
         <div className="hero-cta">
-          <a className="btn btn-accent" href="#/dashboard">Open your tip jar</a>
+          <a className="btn btn-accent" href="#/dashboard">Open your tip jar — free</a>
           <a className="btn btn-ghost" href="#/" onClick={(e) => { e.preventDefault(); document.getElementById("explore")?.scrollIntoView({ behavior: "smooth" }); }}>Browse creators</a>
         </div>
         <div className="hero-points" aria-label="Highlights">
@@ -172,12 +172,13 @@ function Explore({
 }) {
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState("All");
+  const [sort, setSort] = useState<"tipped" | "newest" | "name">("tipped");
 
   const categories = useMemo(
     () => ["All", ...Array.from(new Set((creators ?? []).map((c) => c.category)))],
     [creators]
   );
-  const visible = (creators ?? []).filter((c) => {
+  const visible = [...(creators ?? [])].filter((c) => {
     const matchesCategory = category === "All" || c.category === category;
     const q = query.trim().toLowerCase();
     const matchesQuery =
@@ -186,7 +187,18 @@ function Explore({
       c.handle.includes(q) ||
       c.bio.toLowerCase().includes(q);
     return matchesCategory && matchesQuery;
-  });
+  }).sort((a, b) =>
+    sort === "name"
+      ? a.displayName.localeCompare(b.displayName)
+      : sort === "newest"
+        ? 0 // registration order is preserved; reversed below
+        : a.totalTipsReceived === b.totalTipsReceived
+          ? 0
+          : a.totalTipsReceived > b.totalTipsReceived
+            ? -1
+            : 1
+  );
+  const ordered = sort === "newest" ? [...visible].reverse() : visible;
 
   return (
     <section className="section" id="explore" aria-label="Explore creators">
@@ -204,7 +216,20 @@ function Explore({
               onChange={(e) => setQuery(e.target.value)}
               aria-label="Search creators"
             />
+            {query && (
+              <button type="button" className="search-clear" aria-label="Clear search" onClick={() => setQuery("")}>
+                ×
+              </button>
+            )}
           </div>
+          <label className="sort-box">
+            <span className="sr-only">Sort creators</span>
+            <select value={sort} onChange={(e) => setSort(e.target.value as typeof sort)}>
+              <option value="tipped">Most tipped</option>
+              <option value="newest">Newest first</option>
+              <option value="name">Name A–Z</option>
+            </select>
+          </label>
           <div className="filter-row" role="group" aria-label="Filter by category">
             {categories.map((cat) => (
               <button
@@ -220,6 +245,11 @@ function Explore({
           </div>
         </div>
 
+        {creators !== null && !loadError && creators.length > 0 && (
+          <p className="result-count" aria-live="polite">
+            {ordered.length} of {creators.length} creator{creators.length === 1 ? "" : "s"}
+          </p>
+        )}
         {creators === null ? (
           <div className="grid grid-creators" aria-busy="true" aria-label="Loading creators">
             {[0, 1, 2].map((i) => (
@@ -232,7 +262,7 @@ function Explore({
             <p>The network did not answer. Check your connection and try again.</p>
             <button className="btn btn-accent" onClick={onRetry}>Try again</button>
           </div>
-        ) : visible.length === 0 ? (
+        ) : ordered.length === 0 ? (
           <div className="empty-state">
             <h3>{creators.length === 0 ? "No creators yet" : "Nothing matches that search"}</h3>
             <p>
@@ -246,7 +276,7 @@ function Explore({
           </div>
         ) : (
           <div className="grid grid-creators">
-            {visible.map((creator) => (
+            {ordered.map((creator) => (
               <CreatorCard key={creator.handle} creator={creator} />
             ))}
           </div>
@@ -328,7 +358,7 @@ function LiveSection({ creators, loadError, onRetry }: { creators: CreatorProfil
           </div>
         ) : (
         <div className="stat-tiles" aria-busy={creators === null}>
-          {creators === null ? (
+        {creators === null ? (
             [0, 1, 2, 3].map((i) => <div key={i} className="skeleton skeleton-tile" />)
           ) : (
             <>
@@ -523,8 +553,9 @@ export default function App() {
 
   return (
     <>
+      <a className="skip-link" href="#main">Skip to content</a>
       <Header />
-      <main>
+      <main id="main">
         <Suspense
           fallback={
             <div className="wrap section" aria-busy="true">
