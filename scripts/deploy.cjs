@@ -8,6 +8,14 @@ async function main() {
         "audit, testnet soak, and the README mainnet checklist are complete."
     );
   }
+  // Never trust the config alone: confirm the RPC really is the chain we
+  // think it is before sending a deployment transaction.
+  const actual = await ethers.provider.getNetwork();
+  if (Number(actual.chainId) !== network.config.chainId) {
+    throw new Error(
+      `RPC chain mismatch: config says ${network.config.chainId}, RPC reports ${actual.chainId}. Refusing to deploy.`
+    );
+  }
   const [deployer] = await ethers.getSigners();
   if (!deployer) {
     throw new Error("No deployer account. Set PRIVATE_KEY in .env (dedicated deployer wallet).");
@@ -25,8 +33,20 @@ async function main() {
   }
 
   const jar = await (await ethers.getContractFactory("CreatorTipJar")).deploy();
+  const receipt = await jar.deploymentTransaction().wait(1);
   await jar.waitForDeployment();
   const address = await jar.getAddress();
+  // Read back the fresh deployment before calling it done.
+  const [deployedOwner, isPaused, creators] = await Promise.all([
+    jar.owner(),
+    jar.paused(),
+    jar.creatorCount(),
+  ]);
+  if (deployedOwner !== deployer.address || isPaused || creators !== 0n) {
+    throw new Error("Post-deploy checks failed: unexpected owner/paused/creatorCount.");
+  }
+  console.log(`Deploy block: ${receipt.blockNumber}`);
+  console.log(`Owner: ${deployedOwner}, paused: ${isPaused}, creators: ${creators}`);
   console.log(`\nCreatorTipJar deployed: ${address}`);
   console.log("\nNext steps:");
   console.log(`  1. Set VITE_TIPJAR_ADDRESS=${address} in .env`);

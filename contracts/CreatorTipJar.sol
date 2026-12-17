@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-pragma solidity ^0.8.24;
+pragma solidity 0.8.24;
 
 /// @title CreatorTipJar
 /// @notice Creator profiles, instant USDC tips, membership tiers and escrowed
@@ -14,6 +14,9 @@ pragma solidity ^0.8.24;
 ///      - The owner may pause NEW activity in an emergency. Pausing can never
 ///        block refunds or withdrawal of a successfully funded goal, and the
 ///        owner cannot move user funds.
+///      - A funded goal must be withdrawn within WITHDRAW_GRACE after its
+///        deadline. After that, contributors can refund instead, so escrowed
+///        funds can never sit locked forever behind a lost creator key.
 contract CreatorTipJar {
     // ------------------------------------------------------------------ types
 
@@ -51,11 +54,15 @@ contract CreatorTipJar {
     // ------------------------------------------------------------------ state
 
     address public owner;
+    address public pendingOwner;
     bool public paused;
 
     uint256 public constant MAX_TIERS = 3;
     uint256 public constant MAX_GOAL_DURATION = 180 days;
     uint256 public constant MAX_MESSAGE_BYTES = 280;
+    /// @notice After a funded goal's deadline, the creator has this long to
+    ///         withdraw before contributors may claim refunds instead.
+    uint256 public constant WITHDRAW_GRACE = 90 days;
 
     mapping(bytes32 => Creator) private _creators; // keccak256(handle) => creator
     mapping(address => bytes32) private _handleKeyOf; // creator address => handle key
@@ -69,6 +76,7 @@ contract CreatorTipJar {
     mapping(bytes32 => mapping(address => uint256)) public supporterTotal;
 
     Goal[] private _goals;
+    mapping(bytes32 => uint256[]) private _goalIdsOf;
     mapping(uint256 => mapping(address => uint256)) public contributionOf;
 
     uint256 private _reentrancyStatus = 1;
@@ -76,16 +84,20 @@ contract CreatorTipJar {
     // ----------------------------------------------------------------- events
 
     event CreatorRegistered(address indexed creator, string handle, string displayName, string category);
-    event CreatorProfileUpdated(address indexed creator, string handle);
-    event TipSent(string indexed handle, address indexed from, address indexed to, uint256 amount, string message);
-    event TierConfigured(string indexed handle, uint8 tierIndex, string name, uint256 price, uint32 durationDays, bool active);
-    event MembershipPurchased(string indexed handle, address indexed member, uint8 tierIndex, uint256 price, uint256 newExpiry);
-    event GoalCreated(uint256 indexed goalId, string indexed handle, address indexed creator, string title, uint256 target, uint64 deadline);
+    event CreatorProfileUpdated(address indexed creator, string handle, string displayName, string category);
+    event PayoutAddressUpdated(string handle, address indexed previousPayout, address indexed newPayout);
+    // handleKey is indexed for filtering; the plain handle rides along in the
+    // data so indexers and the app never have to reverse a hash.
+    event TipSent(bytes32 indexed handleKey, string handle, address indexed from, address indexed to, uint256 amount, string message);
+    event TierConfigured(bytes32 indexed handleKey, string handle, uint8 tierIndex, string name, uint256 price, uint32 durationDays, bool active);
+    event MembershipPurchased(bytes32 indexed handleKey, string handle, address indexed member, uint8 tierIndex, uint256 price, uint256 newExpiry);
+    event GoalCreated(uint256 indexed goalId, bytes32 indexed handleKey, string handle, address indexed creator, string title, uint256 target, uint64 deadline);
     event GoalContribution(uint256 indexed goalId, address indexed contributor, uint256 amount, uint256 totalRaised);
     event GoalWithdrawn(uint256 indexed goalId, address indexed creator, uint256 amount);
     event GoalCancelled(uint256 indexed goalId, address indexed creator);
     event GoalRefundClaimed(uint256 indexed goalId, address indexed contributor, uint256 amount);
     event Paused(bool paused);
+    event OwnershipTransferStarted(address indexed currentOwner, address indexed pendingOwner);
     event OwnershipTransferred(address indexed previousOwner, address indexed newOwner);
 
     // ----------------------------------------------------------------- errors
@@ -94,6 +106,8 @@ contract CreatorTipJar {
     error ContractPaused();
     error ReentrantCall();
     error InvalidHandle();
+    error ReservedHandle();
+    error InvalidProfile();
     error HandleTaken();
     error AlreadyRegistered();
     error CreatorNotFound();
@@ -110,6 +124,10 @@ contract CreatorTipJar {
     error NothingToRefund();
     error NotGoalCreator();
     error InvalidDeadline();
+    error InvalidGoalTitle();
+    error SelfSupport();
+    error NotPendingOwner();
+    error WithdrawWindowClosed();
     error ZeroAddress();
 
     // -------------------------------------------------------------- modifiers
@@ -153,10 +171,24 @@ contract CreatorTipJar {
         emit Paused(paused_);
     }
 
+    /// @notice Start an ownership transfer. The new owner must accept it, so
+    ///         a typo can never hand the pause switch to a dead address.
     function transferOwnership(address newOwner) external onlyOwner {
         if (newOwner == address(0)) revert ZeroAddress();
-        emit OwnershipTransferred(owner, newOwner);
-        owner = newOwner;
+        pendingOwner = newOwner;
+        emit OwnershipTransferStarted(owner, newOwner);
+    }
+
+    function acceptOwnership() external {
+        if (msg.sender != pendingOwner) revert NotPendingOwner();
+        emit OwnershipTransferred(owner, msg.sender);
+        owner = msg.sender;
+        pendingOwner = address(0);
+    }
+
+    function cancelOwnershipTransfer() external onlyOwner {
+        pendingOwner = address(0);
+        emit OwnershipTransferStarted(owner, address(0));
     }
 
     // --------------------------------------------------------------- creators
@@ -199,7 +231,19 @@ contract CreatorTipJar {
         c.displayName = displayName;
         c.bio = bio;
         c.category = category;
-        emit CreatorProfileUpdated(msg.sender, c.handle);
+        emit CreatorProfileUpdated(msg.sender, c.handle, displayName, category);
+    }
+
+    /// @notice Point future tips and membership payments at a new wallet
+    ///         (for example a cold wallet). Past payments are unaffected.
+    function setPayoutAddress(address newPayout) external {
+        bytes32 key = _handleKeyOf[msg.sender];
+        if (key == bytes32(0)) revert CreatorNotFound();
+        if (newPayout == address(0) || newPayout == address(this)) revert ZeroAddress();
+        Creator storage c = _creators[key];
+        address previous = c.payout;
+        c.payout = newPayout;
+        emit PayoutAddressUpdated(c.handle, previous, newPayout);
     }
 
     // ------------------------------------------------------------------- tips
@@ -216,6 +260,8 @@ contract CreatorTipJar {
         bytes32 key = keccak256(bytes(handle));
         Creator storage c = _creators[key];
         if (!c.exists) revert CreatorNotFound();
+        // Self-tips would inflate stats and rankings for the cost of gas.
+        if (msg.sender == c.payout || _handleKeyOf[msg.sender] == key) revert SelfSupport();
 
         // Effects before interaction.
         c.totalTipsReceived += msg.value;
@@ -228,7 +274,7 @@ contract CreatorTipJar {
 
         (bool ok, ) = c.payout.call{value: msg.value}("");
         if (!ok) revert TransferFailed();
-        emit TipSent(handle, msg.sender, c.payout, msg.value, message);
+        emit TipSent(key, handle, msg.sender, c.payout, msg.value, message);
     }
 
     // -------------------------------------------------------------- membership
@@ -248,7 +294,7 @@ contract CreatorTipJar {
         if (price == 0 || durationDays == 0 || durationDays > 365) revert InvalidTier();
 
         _tiers[key][tierIndex] = Tier({name: name, price: price, durationDays: durationDays, active: active});
-        emit TierConfigured(_creators[key].handle, tierIndex, name, price, durationDays, active);
+        emit TierConfigured(key, _creators[key].handle, tierIndex, name, price, durationDays, active);
     }
 
     /// @notice Buy or renew a membership. Renewing extends from the current
@@ -266,6 +312,7 @@ contract CreatorTipJar {
         Tier storage tier = _tiers[key][tierIndex];
         if (!tier.active) revert TierInactive();
         if (msg.value != tier.price) revert WrongPayment();
+        if (msg.sender == c.payout || _handleKeyOf[msg.sender] == key) revert SelfSupport();
 
         uint256 current = membershipExpiry[key][msg.sender];
         uint256 start = current > block.timestamp ? current : block.timestamp;
@@ -281,7 +328,7 @@ contract CreatorTipJar {
 
         (bool ok, ) = c.payout.call{value: msg.value}("");
         if (!ok) revert TransferFailed();
-        emit MembershipPurchased(handle, msg.sender, tierIndex, msg.value, newExpiry);
+        emit MembershipPurchased(key, handle, msg.sender, tierIndex, msg.value, newExpiry);
     }
 
     function isMember(string calldata handle, address member) external view returns (bool) {
@@ -298,7 +345,7 @@ contract CreatorTipJar {
     {
         bytes32 key = _handleKeyOf[msg.sender];
         if (key == bytes32(0)) revert CreatorNotFound();
-        if (bytes(title).length == 0 || bytes(title).length > 120) revert InvalidAmount();
+        if (_isBlank(title) || bytes(title).length > 120) revert InvalidGoalTitle();
         if (target == 0) revert InvalidAmount();
         if (deadline <= block.timestamp || deadline > block.timestamp + MAX_GOAL_DURATION) {
             revert InvalidDeadline();
@@ -316,7 +363,8 @@ contract CreatorTipJar {
                 cancelled: false
             })
         );
-        emit GoalCreated(goalId, _creators[key].handle, msg.sender, title, target, deadline);
+        _goalIdsOf[key].push(goalId);
+        emit GoalCreated(goalId, key, _creators[key].handle, msg.sender, title, target, deadline);
     }
 
     /// @notice Contribute to a goal. Funds are escrowed until the goal is
@@ -325,6 +373,8 @@ contract CreatorTipJar {
         if (msg.value == 0) revert InvalidAmount();
         Goal storage g = _goal(goalId);
         if (g.withdrawn || g.cancelled || block.timestamp >= g.deadline) revert GoalClosed();
+        // A creator funding their own goal could fake a funded target.
+        if (msg.sender == g.creator) revert SelfSupport();
         g.raised += msg.value;
         contributionOf[goalId][msg.sender] += msg.value;
         emit GoalContribution(goalId, msg.sender, msg.value, g.raised);
@@ -337,6 +387,9 @@ contract CreatorTipJar {
         if (msg.sender != g.creator) revert NotGoalCreator();
         if (g.withdrawn || g.cancelled) revert GoalClosed();
         if (g.raised < g.target) revert GoalNotFunded();
+        if (block.timestamp > uint256(g.deadline) + WITHDRAW_GRACE) {
+            revert WithdrawWindowClosed();
+        }
         uint256 amount = g.raised;
         g.withdrawn = true;
         g.raised = 0;
@@ -354,13 +407,15 @@ contract CreatorTipJar {
         emit GoalCancelled(goalId, msg.sender);
     }
 
-    /// @notice Claim a full refund from a cancelled goal, or a goal whose
-    ///         deadline passed without reaching its target.
+    /// @notice Claim a full refund from a cancelled goal, a goal whose
+    ///         deadline passed below target, or a funded goal the creator
+    ///         left unclaimed past the withdraw grace period.
     /// @dev Available even while paused.
     function claimRefund(uint256 goalId) external nonReentrant {
         Goal storage g = _goal(goalId);
         bool failed = block.timestamp >= g.deadline && g.raised < g.target;
-        if (!g.cancelled && !failed) revert GoalNotRefundable();
+        bool unclaimed = block.timestamp > uint256(g.deadline) + WITHDRAW_GRACE;
+        if (!g.cancelled && !failed && !unclaimed) revert GoalNotRefundable();
         if (g.withdrawn) revert GoalClosed();
         uint256 amount = contributionOf[goalId][msg.sender];
         if (amount == 0) revert NothingToRefund();
@@ -379,12 +434,52 @@ contract CreatorTipJar {
 
     function getHandles(uint256 offset, uint256 limit) external view returns (string[] memory page) {
         uint256 total = _handles.length;
-        if (offset >= total) return new string[](0);
+        if (offset >= total || limit == 0) return new string[](0);
+        if (limit > 200) limit = 200;
         uint256 end = offset + limit > total ? total : offset + limit;
         page = new string[](end - offset);
         for (uint256 i = offset; i < end; i++) {
             page[i - offset] = _handles[i];
         }
+    }
+
+    /// @notice One page of full creator profiles, so the app needs a single
+    ///         read per page instead of one read per creator.
+    function getCreators(uint256 offset, uint256 limit)
+        external
+        view
+        returns (Creator[] memory page)
+    {
+        uint256 total = _handles.length;
+        if (offset >= total || limit == 0) return new Creator[](0);
+        if (limit > 100) limit = 100;
+        uint256 end = offset + limit > total ? total : offset + limit;
+        page = new Creator[](end - offset);
+        for (uint256 i = offset; i < end; i++) {
+            page[i - offset] = _creators[keccak256(bytes(_handles[i]))];
+        }
+    }
+
+    /// @notice Every goal id a creator has made, oldest first. Lets the app
+    ///         find goals (including refundable ones) without scanning logs.
+    function getCreatorGoalIds(string calldata handle) external view returns (uint256[] memory) {
+        return _goalIdsOf[keccak256(bytes(handle))];
+    }
+
+    function membershipExpiryOf(string calldata handle, address member)
+        external
+        view
+        returns (uint256)
+    {
+        return membershipExpiry[keccak256(bytes(handle))][member];
+    }
+
+    function supporterTotalOf(string calldata handle, address supporter)
+        external
+        view
+        returns (uint256)
+    {
+        return supporterTotal[keccak256(bytes(handle))][supporter];
     }
 
     function getCreator(string calldata handle) external view returns (Creator memory) {
@@ -434,20 +529,42 @@ contract CreatorTipJar {
     function _validateAndKey(string calldata handle) internal pure returns (bytes32) {
         bytes memory h = bytes(handle);
         if (h.length < 3 || h.length > 24) revert InvalidHandle();
-        for (uint256 i = 0; i < h.length; i++) {
+        // Must start with a letter: digit/underscore handles read like
+        // throwaway or impersonation accounts.
+        if (h[0] < "a" || h[0] > "z") revert InvalidHandle();
+        for (uint256 i = 1; i < h.length; i++) {
             bytes1 ch = h[i];
             bool ok = (ch >= "a" && ch <= "z") || (ch >= "0" && ch <= "9") || ch == "_";
             if (!ok) revert InvalidHandle();
         }
-        return keccak256(h);
+        bytes32 key = keccak256(h);
+        // Names that would let someone pose as the platform or the chain.
+        if (
+            key == keccak256("admin") || key == keccak256("support") ||
+            key == keccak256("official") || key == keccak256("jarful") ||
+            key == keccak256("arc") || key == keccak256("circle") ||
+            key == keccak256("moderator") || key == keccak256("team") ||
+            key == keccak256("help") || key == keccak256("system")
+        ) revert ReservedHandle();
+        return key;
+    }
+
+    function _isBlank(string calldata value) internal pure returns (bool) {
+        bytes memory b = bytes(value);
+        for (uint256 i = 0; i < b.length; i++) {
+            if (b[i] != " " && b[i] != "\t" && b[i] != "\n" && b[i] != "\r") return false;
+        }
+        return true;
     }
 
     function _validateProfile(string calldata displayName, string calldata bio, string calldata category)
         internal
         pure
     {
-        if (bytes(displayName).length == 0 || bytes(displayName).length > 64) revert InvalidHandle();
+        // Lengths are byte lengths; the app counts bytes too, so non-ASCII
+        // names get the same limit in the UI as onchain.
+        if (_isBlank(displayName) || bytes(displayName).length > 64) revert InvalidProfile();
         if (bytes(bio).length > 280) revert MessageTooLong();
-        if (bytes(category).length == 0 || bytes(category).length > 32) revert InvalidHandle();
+        if (_isBlank(category) || bytes(category).length > 32) revert InvalidProfile();
     }
 }
