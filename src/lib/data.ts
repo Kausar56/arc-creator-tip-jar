@@ -140,7 +140,7 @@ async function fetchLogs(
 }
 
 export async function fetchRecentTips(handle: string): Promise<TipEvent[]> {
-  const logs = await fetchLogs(["TipSent"], 30, { handle });
+  const logs = await fetchLogs(["TipSent"], 30, { handleKey: keccak256(toBytes(handle)) });
   return logs.slice(0, 30).map((log) => ({
     from: log.args.from as string,
     amount: log.args.amount as bigint,
@@ -168,8 +168,8 @@ export async function fetchContribution(goalId: number, account: string): Promis
  * Latest onchain activity across every creator: tips, memberships,
  * new goals and goal contributions, newest first.
  *
- * Handles are indexed strings in the events, so the log only carries
- * keccak256(handle). We resolve it by hashing the handles we know.
+ * Events carry the plain handle plus its indexed hash, so activity rows
+ * resolve directly; goal contributions resolve via the goal's creator.
  */
 export async function fetchActivity(creators: CreatorProfile[]): Promise<ActivityItem[]> {
   const byHandleHash = new Map(
@@ -177,6 +177,9 @@ export async function fetchActivity(creators: CreatorProfile[]): Promise<Activit
   );
   const resolve = (hash: unknown) =>
     typeof hash === "string" ? byHandleHash.get(hash.toLowerCase()) ?? null : null;
+  const byHandle = new Map(creators.map((c) => [c.handle, c]));
+  const resolveHandle = (handle: unknown) =>
+    typeof handle === "string" ? byHandle.get(handle) ?? null : null;
 
   const logs = await fetchLogs(
     ["TipSent", "MembershipPurchased", "GoalCreated", "GoalContribution"],
@@ -208,7 +211,7 @@ export async function fetchActivity(creators: CreatorProfile[]): Promise<Activit
 
   const items: ActivityItem[] = [
     ...tips.map((log) => {
-      const c = resolve(log.args.handle);
+      const c = resolveHandle(log.args.handle);
       return {
         ...base(log),
         kind: "tip" as const,
@@ -220,7 +223,7 @@ export async function fetchActivity(creators: CreatorProfile[]): Promise<Activit
       };
     }),
     ...memberships.map((log) => {
-      const c = resolve(log.args.handle);
+      const c = resolveHandle(log.args.handle);
       return {
         ...base(log),
         kind: "membership" as const,
@@ -232,7 +235,7 @@ export async function fetchActivity(creators: CreatorProfile[]): Promise<Activit
       };
     }),
     ...goals.map((log) => {
-      const c = resolve(log.args.handle);
+      const c = resolveHandle(log.args.handle);
       return {
         ...base(log),
         kind: "goal" as const,

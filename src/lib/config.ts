@@ -37,7 +37,7 @@ export const isMainnet = activeChain.id === arcMainnet.id;
  * deployment so the app shows real onchain data out of the box;
  * override with VITE_TIPJAR_ADDRESS (required on mainnet).
  */
-const TESTNET_DEPLOYMENT = "0x5dDcdc4e65a219605c112CaafEE176084cD7966D";
+const TESTNET_DEPLOYMENT = "0x2A353af077dC384aE259AFfb0d6C2879AdB2CDEA";
 export const tipJarAddress = (
   ((import.meta.env.VITE_TIPJAR_ADDRESS as string | undefined) ?? "").trim() ||
   TESTNET_DEPLOYMENT

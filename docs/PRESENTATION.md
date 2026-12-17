@@ -46,7 +46,7 @@ or pasted into a Discord post with light edits.
    with the money in between.
 
 The contract is live on Arc Testnet at
-`0x5dDcdc4e65a219605c112CaafEE176084cD7966D` — open it on the explorer during
+`0x2A353af077dC384aE259AFfb0d6C2879AdB2CDEA` — open it on the explorer during
 the demo and let people verify everything themselves.
 
 ## Architecture in one breath

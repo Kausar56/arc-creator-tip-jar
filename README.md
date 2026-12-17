@@ -5,8 +5,10 @@ Support creators with instant **USDC tips, memberships, and funding goals** — 
 Fans pay in dollars, creators receive dollars. No volatile token, no confusing conversions.
 
 > **Status:** live on Arc Testnet. Contract:
-> [`0x5dDcdc4e65a219605c112CaafEE176084cD7966D`](https://explorer.testnet.arc.io/address/0x5dDcdc4e65a219605c112CaafEE176084cD7966D)
+> [`0x2A353af077dC384aE259AFfb0d6C2879AdB2CDEA`](https://explorer.testnet.arc.io/address/0x2A353af077dC384aE259AFfb0d6C2879AdB2CDEA)
 > — the app reads real onchain data from it by default. Mainnet upgrade uses the same code.
+> Previous testnet deployment (superseded 2026-12-17, before any creator registered):
+> `0x5dDcdc4e65a219605c112CaafEE176084cD7966D`.
 
 ## Why Arc?
 

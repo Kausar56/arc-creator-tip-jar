@@ -13,7 +13,7 @@ site — called out honestly below rather than claimed here.
 | --- | --- |
 | Production build | Passes (`tsc` + Vite). Typecheck clean. |
 | Contract tests | 19 passing, including reentrancy, refund and pause paths. |
-| Live contract | `eth_chainId` returns 5042002; bytecode present at `0x5dDcdc4e65a219605c112CaafEE176084cD7966D`; `creatorCount`/`goalCount` read back fine. |
+| Live contract | `eth_chainId` returns 5042002; bytecode present at `0x2A353af077dC384aE259AFfb0d6C2879AdB2CDEA`; `creatorCount`/`goalCount` read back fine. |
 | Event queries | Found a real issue: Arc's public RPC rejects `eth_getLogs` ranges over ~5k blocks. The app now scans backwards in 4k-block windows (parallel batches, early stop), verified against the live RPC. |
 | Data honesty | No sample/demo content anywhere. Stats, activity, top creators and supporter walls are contract reads/events only, with honest empty states. |
 | Contrast | Body text 16.7:1, secondary 11.6:1, muted 7.0:1, cyan links 10.0:1, accent button text 4.9:1 on the blue end of the gradient. Placeholder and avatar-initial colours were darkened/lightened this pass to clear 4.5:1. |
