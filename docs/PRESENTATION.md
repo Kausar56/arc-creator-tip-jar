@@ -59,8 +59,9 @@ in one file, so testnet and mainnet differ only by environment variables.
 
 ## Security talking points
 
-- 19 Hardhat tests, including a reentrancy attacker contract that tries to
-  double-claim refunds and withdrawals — and fails.
+- 26 Hardhat tests, including a reentrancy attacker contract that tries to
+  double-claim refunds and withdrawals — and fails. Self-tips, reserved-handle
+  impersonation and unclaimed-goal refunds are covered too.
 - The owner can pause new activity in an emergency but can never touch user
   funds or block refunds. There is no owner withdrawal function at all.
 - No upgradeable proxy: the deployed rules are the final rules.
@@ -89,7 +90,8 @@ links to it and adds the Arc network to the wallet automatically.
 
 **What if a funding goal fails?**
 Every contributor claims a full refund from the contract. The creator never
-touches escrowed money unless the target is reached.
+touches escrowed money unless the target is reached — and even then, if they
+never withdraw within 90 days after the deadline, contributors refund instead.
 
 **Is there a token?**
 No. USDC is the money and the gas. That is the point.

@@ -25,13 +25,16 @@ Fans pay in dollars, creators receive dollars. No volatile token, no confusing c
   fans buy and renew, expiry is tracked onchain.
 - **Funding goals** — creators set a USDC target and deadline. Contributions are held
   in escrow by the contract: if the target is reached the creator withdraws; if the
-  deadline passes short of the target, every contributor can claim a full refund.
+  deadline passes short of the target, every contributor can claim a full refund. A
+  funded goal left unclaimed for 90 days after its deadline refunds contributors too,
+  so escrow can never lock forever.
 - **Supporter wall** — recent tips with messages, read from onchain events.
 - **Live activity + platform stats** — latest tips, memberships and goals across
   every creator, plus real totals (creators, tips, USDC tipped) from the contract.
 - **Top creators** — ranked by tips received, straight from chain data.
 - **Shareable links + QR code** — copy link, share on X or WhatsApp, or print the QR.
-- **Creator dashboard** — register, manage tiers and goals, see stats and recent tips.
+- **Creator dashboard** — register with a live handle-availability check, manage tiers
+  and goals, move payouts to another wallet, see stats and recent tips.
 
 ## Quick start (local)
 
@@ -92,7 +95,9 @@ src/lib/config.ts             Arc network config (single source of truth)
 - Tips and membership payments go **directly to the creator** — the contract never
   custodies them, and there is no platform fee and no owner withdrawal function.
 - Goal contributions are escrowed with per-contributor accounting, pull-based
-  refunds, reentrancy protection, and checks-effects-interactions ordering.
+  refunds (including the 90-day unclaimed-goal refund), reentrancy protection, and
+  checks-effects-interactions ordering. Self-tips and self-funded goals are blocked
+  so stats cannot be inflated.
 - The contract owner can pause *new* activity in an emergency, but pausing can never
   block refunds or withdrawal of a successfully funded goal, and the owner cannot
   move user funds.
