@@ -5,37 +5,40 @@ import {
   toBytes,
   type PublicClient,
 } from "viem";
-import { activeChain, tipJarAddress } from "./config";
+import { activeChain, isConfigured, tipJarAddress } from "./config";
 import { tipJarAbi } from "./abi";
 import type { ActivityItem, CreatorProfile, Goal, Tier, TipEvent } from "./types";
 
 export const publicClient: PublicClient = createPublicClient({
   chain: activeChain,
-  transport: http(),
+  // Bounded waits: a hung RPC should surface as an error the UI can
+  // retry, not a spinner forever.
+  transport: http(undefined, { timeout: 12_000, retryCount: 2, retryDelay: 600 }),
 });
 
-const read = (functionName: string, args: unknown[] = []) =>
+const read = (functionName: string, args: unknown[] = []) => {
+  if (!isConfigured) return Promise.reject(new Error("Contract address is not configured."));
   // viem's generic readContract typing is awkward with a shared helper;
   // callers cast the result to the shape declared in types.ts.
-  (publicClient.readContract as (params: unknown) => Promise<unknown>)({
+  return (publicClient.readContract as (params: unknown) => Promise<unknown>)({
     address: tipJarAddress,
     abi: tipJarAbi,
     functionName,
     args,
   });
+};
 
 export async function fetchCreators(): Promise<CreatorProfile[]> {
   const count = Number((await read("creatorCount")) as bigint);
   if (count === 0) return [];
-  const handles: string[] = [];
-  for (let offset = 0; offset < count; offset += 200) {
-    const page = (await read("getHandles", [BigInt(offset), 200n])) as string[];
-    handles.push(...page);
+  const creators: CreatorProfile[] = [];
+  // One read per page of 50 profiles, instead of one read per creator.
+  for (let offset = 0; offset < count; offset += 50) {
+    const page = (await read("getCreators", [BigInt(offset), 50n])) as CreatorProfile[];
+    creators.push(...page);
     if (page.length === 0) break;
   }
-  return Promise.all(
-    handles.map(async (handle) => (await read("getCreator", [handle])) as CreatorProfile)
-  );
+  return creators;
 }
 
 export async function fetchCreator(handle: string): Promise<CreatorProfile | null> {
@@ -50,35 +53,45 @@ export async function fetchTiers(handle: string): Promise<Tier[]> {
 }
 
 export async function fetchGoalsFor(handle: string): Promise<Goal[]> {
-  const count = Number((await read("goalCount")) as bigint);
-  const key = keccak256(toBytes(handle));
+  // The contract indexes goal ids per creator, so every goal is found —
+  // including old refundable ones a log scan would have aged out.
+  const ids = (await read("getCreatorGoalIds", [handle])) as bigint[];
   const goals: Goal[] = [];
-  // Goal ids are sequential; scan newest first and cap the work for the UI.
-  for (let id = count - 1; id >= 0 && id >= count - 100; id--) {
-    const g = (await read("getGoal", [BigInt(id)])) as {
-      creatorKey: string;
-      creator: string;
-      title: string;
-      target: bigint;
-      raised: bigint;
-      deadline: bigint;
-      withdrawn: boolean;
-      cancelled: boolean;
-    };
-    if (g.creatorKey.toLowerCase() === key.toLowerCase()) {
-      goals.push({
-        id,
-        creator: g.creator,
-        title: g.title,
-        target: g.target,
-        raised: g.raised,
-        deadline: Number(g.deadline),
-        withdrawn: g.withdrawn,
-        cancelled: g.cancelled,
-      });
-    }
+  for (let i = 0; i < ids.length; i += 20) {
+    const batch = await Promise.all(
+      ids.slice(i, i + 20).map(async (id) => {
+        const g = (await read("getGoal", [id])) as {
+          creator: string;
+          title: string;
+          target: bigint;
+          raised: bigint;
+          deadline: bigint;
+          withdrawn: boolean;
+          cancelled: boolean;
+        };
+        return {
+          id: Number(id),
+          creator: g.creator,
+          title: g.title,
+          target: g.target,
+          raised: g.raised,
+          deadline: Number(g.deadline),
+          withdrawn: g.withdrawn,
+          cancelled: g.cancelled,
+        };
+      })
+    );
+    goals.push(...batch);
   }
-  return goals;
+  return goals.reverse(); // newest first
+}
+
+export async function fetchGoalCount(): Promise<number> {
+  return Number((await read("goalCount")) as bigint);
+}
+
+export async function fetchHandleTaken(handle: string): Promise<boolean> {
+  return (await read("creatorExists", [handle])) as boolean;
 }
 
 interface RawLog {
@@ -107,7 +120,7 @@ async function fetchLogs(
 
   // Windows go out in parallel batches; we stop after a batch once
   // we have enough, since everything older would sort below anyway.
-  const BATCH = 10;
+  const BATCH = 3; // gentler on the public RPC; still parallel
   for (let start = 0; start < MAX_WINDOWS && found.length < limit; start += BATCH) {
     const ranges: Array<{ fromBlock: bigint; toBlock: bigint }> = [];
     for (let i = start; i < Math.min(start + BATCH, MAX_WINDOWS); i++) {
@@ -147,6 +160,7 @@ export async function fetchRecentTips(handle: string): Promise<TipEvent[]> {
     message: log.args.message as string,
     txHash: log.transactionHash,
     blockNumber: log.blockNumber,
+    logIndex: log.logIndex,
   }));
 }
 
@@ -155,8 +169,7 @@ export async function fetchMyHandle(account: string): Promise<string> {
 }
 
 export async function fetchMembership(handle: string, account: string) {
-  const key = keccak256(toBytes(handle));
-  const expiry = (await read("membershipExpiry", [key, account])) as bigint;
+  const expiry = (await read("membershipExpiryOf", [handle, account])) as bigint;
   return Number(expiry);
 }
 

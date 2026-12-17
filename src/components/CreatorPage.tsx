@@ -9,7 +9,7 @@ import {
   fetchRecentTips,
   fetchTiers,
 } from "../lib/data";
-import { countdown, formatUsdc, parseUsdc, shortAddress } from "../lib/format";
+import { byteLength, countdown, formatUsdc, parseUsdc, shortAddress } from "../lib/format";
 import type { CreatorProfile, Goal, Tier, TipEvent } from "../lib/types";
 import { useApp } from "../state";
 import { Avatar } from "./ui";
@@ -24,6 +24,9 @@ function TipWidget({ creator, onDone }: { creator: CreatorProfile; onDone: () =>
   const effective = custom.trim() ? custom : amount;
   const parsed = parseUsdc(effective);
   const busy = tx.status === "pending";
+  const messageBytes = byteLength(message.trim());
+  const messageTooLong = messageBytes > 280;
+  const isSelf = Boolean(account) && account!.toLowerCase() === creator.payout.toLowerCase();
 
   async function submit() {
     if (!account) return connect();
@@ -31,7 +34,7 @@ function TipWidget({ creator, onDone }: { creator: CreatorProfile; onDone: () =>
     const ok = await sendTx(
       `Sending ${formatUsdc(parsed)} to ${creator.displayName}`,
       "tip",
-      [creator.handle, message.trim().slice(0, 280)],
+      [creator.handle, message.trim()],
       parsed
     );
     if (ok) {
@@ -85,22 +88,26 @@ function TipWidget({ creator, onDone }: { creator: CreatorProfile; onDone: () =>
         </label>
       )}
       <label className="field">
-        Message <span className="hint">Optional, shown on the supporter wall. {message.length}/280</span>
+        Message <span className="hint">Optional, shown on the supporter wall. {messageBytes}/280 bytes{messageTooLong ? " — too long, please shorten it" : ""}</span>
         <textarea
           rows={2}
-          maxLength={280}
           value={message}
           onChange={(e) => setMessage(e.target.value)}
           placeholder="Keep up the great work!"
         />
       </label>
-      <button className="btn btn-accent btn-block" onClick={submit} disabled={busy || (Boolean(account) && !parsed)}>
-        {!account
-          ? "Connect wallet to tip"
-          : parsed
-            ? `Tip ${formatUsdc(parsed)}`
-            : "Enter an amount"}
+      <button className="btn btn-accent btn-block" onClick={submit} disabled={busy || isSelf || messageTooLong || (Boolean(account) && !parsed)}>
+        {isSelf
+          ? "This is your own jar"
+          : !account
+            ? "Connect wallet to tip"
+            : messageTooLong
+              ? "Message is too long"
+              : parsed
+                ? `Tip ${formatUsdc(parsed)}`
+                : "Enter an amount"}
       </button>
+      {isSelf && <p className="fine-print">Share this page with your fans — self-tips are blocked so your stats stay honest.</p>}
       <p className="fine-print">
         On Arc, USDC also pays the tiny network fee, so the amount you pick is the amount in
         dollars — nothing else to buy first.
@@ -150,7 +157,7 @@ function Tiers({
     <section className="card" aria-label="Membership tiers">
       <h2>Membership</h2>
       <p className="sub">
-        Support {creator.displayName} every month.{" "}
+        Back {creator.displayName} with a membership.{" "}
         {isMember && (
           <span className="member-badge">
             You're a member until {new Date(memberUntil * 1000).toLocaleDateString()}
@@ -192,13 +199,20 @@ function GoalCard({ goal, onDone }: { goal: Goal; onDone: () => void }) {
   const pct = Math.min(100, Number((goal.raised * 100n) / (goal.target || 1n)));
   const ended = goal.deadline * 1000 <= now;
   const funded = goal.raised >= goal.target;
-  const refundable = !goal.withdrawn && (goal.cancelled || (ended && !funded));
+  const graceOver = goal.deadline * 1000 + 90 * 86400_000 <= now;
+  const refundable = !goal.withdrawn && (goal.cancelled || (ended && !funded) || graceOver);
+  const remaining = goal.target > goal.raised ? goal.target - goal.raised : 0n;
 
   useEffect(() => {
+    let cancelled = false;
+    setMine(0n);
     if (account) {
-      fetchContribution(goal.id, account).then(setMine).catch(() => setMine(0n));
+      fetchContribution(goal.id, account)
+        .then((v) => { if (!cancelled) setMine(v); })
+        .catch(() => { if (!cancelled) setMine(0n); });
     }
-  }, [account, goal.id]);
+    return () => { cancelled = true; };
+  }, [account, goal.id, goal.raised]);
 
   async function contribute() {
     if (!account) return connect();
@@ -229,7 +243,9 @@ function GoalCard({ goal, onDone }: { goal: Goal; onDone: () => void }) {
               ? "Cancelled — refunds open"
               : ended
                 ? funded
-                  ? "Funded"
+                  ? graceOver
+                    ? "Unclaimed — refunds open"
+                    : "Funded — waiting for the creator to withdraw"
                   : "Ended below target — refunds open"
                 : countdown(goal.deadline, now)}
         </span>
@@ -244,8 +260,11 @@ function GoalCard({ goal, onDone }: { goal: Goal; onDone: () => void }) {
             {account ? "Contribute to this goal" : "Connect wallet to contribute"}
           </button>
           <p className="fine-print">
-            Contributions are held safely by the contract. If the goal misses its target by the
-            deadline, you can claim every cent back.
+            Held by the contract, not the creator. Reach the target and the creator can withdraw;
+            miss it and you claim every cent back.
+            {parsed && remaining > 0n && parsed > remaining
+              ? ` Note: only ${formatUsdc(remaining)} is needed — the extra goes to the creator too.`
+              : ""}
           </p>
         </>
       )}
@@ -270,7 +289,7 @@ function SupporterWall({ tips }: { tips: TipEvent[] }) {
       ) : (
         <ul className="supporter-list">
           {tips.map((tip) => (
-            <li key={tip.txHash}>
+            <li key={`${tip.txHash}-${tip.logIndex}`}>
               <span className="supporter-amount">{formatUsdc(tip.amount)}</span>
               <span className="supporter-msg">{tip.message || "Sent a tip"}</span>
               <span className="supporter-from">{shortAddress(tip.from)}</span>
@@ -354,21 +373,23 @@ export default function CreatorPage({ handle }: { handle: string }) {
   const [error, setError] = useState("");
 
   const load = useCallback(async () => {
+    setError("");
     try {
       const found = await fetchCreator(handle);
       setCreator(found);
       if (found) {
-        const [t, g, recent] = await Promise.all([
+        // One failing read should not blank the whole page.
+        const [t, g, recent] = await Promise.allSettled([
           fetchTiers(handle),
           fetchGoalsFor(handle),
-          fetchRecentTips(handle).catch(() => [] as TipEvent[]),
+          fetchRecentTips(handle),
         ]);
-        setTiers(t);
-        setGoals(g);
-        setTips(recent);
+        if (t.status === "fulfilled") setTiers(t.value);
+        if (g.status === "fulfilled") setGoals(g.value);
+        if (recent.status === "fulfilled") setTips(recent.value);
       }
     } catch {
-      setError("Could not reach the Arc network. Check your connection and refresh.");
+      setError("Could not reach the Arc network. Check your connection and try again.");
       setCreator(null);
     }
   }, [handle]);
@@ -406,15 +427,25 @@ export default function CreatorPage({ handle }: { handle: string }) {
         <div className="empty-state">
           <h3>{error ? "Something went wrong" : `No creator called @${handle}`}</h3>
           <p>{error || "The handle may be mistyped, or this creator has not registered yet."}</p>
-          <a className="btn btn-primary" href="#/">
-            Browse creators
-          </a>
+          {error ? (
+            <button className="btn btn-accent" onClick={() => { setCreator(undefined); load(); }}>
+              Try again
+            </button>
+          ) : (
+            <a className="btn btn-primary" href="#/">
+              Browse creators
+            </a>
+          )}
         </div>
       </div>
     );
   }
 
-  const activeGoal = goals.find((g) => !g.withdrawn) ?? goals[0];
+  const sortedGoals = [...goals].sort((a, b) => {
+    const rank = (g: Goal) =>
+      g.withdrawn ? 3 : g.cancelled || g.deadline * 1000 <= Date.now() ? 1 : 0;
+    return rank(a) - rank(b) || b.id - a.id;
+  });
 
   return (
     <div className="wrap">
@@ -448,7 +479,9 @@ export default function CreatorPage({ handle }: { handle: string }) {
 
       <div className="creator-layout">
         <div className="stack">
-          {activeGoal && <GoalCard goal={activeGoal} onDone={load} />}
+          {sortedGoals.map((goal) => (
+            <GoalCard key={goal.id} goal={goal} onDone={load} />
+          ))}
           <Tiers creator={creator} tiers={tiers} memberUntil={memberUntil} onDone={load} />
           <SupporterWall tips={tips} />
         </div>

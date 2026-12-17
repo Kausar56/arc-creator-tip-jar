@@ -1,4 +1,4 @@
-import { activeChain, explorerTxUrl, isMainnet } from "../lib/config";
+import { activeChain, configError, explorerTxUrl, isConfigured, isMainnet } from "../lib/config";
 import { avatarGradient, formatUsdc, initials } from "../lib/format";
 import type { CreatorProfile } from "../lib/types";
 import { useApp } from "../state";
@@ -16,6 +16,14 @@ export function Avatar({ name, handle, large }: { name: string; handle: string; 
 }
 
 export function NetworkStatus() {
+  if (!isConfigured) {
+    return (
+      <span className="status-pill" title={configError}>
+        <span className="status-dot status-dot-off" />
+        {isMainnet ? "Arc Mainnet" : "Arc Testnet"} · Not configured
+      </span>
+    );
+  }
   return (
     <span
       className="status-pill live"
@@ -68,10 +76,11 @@ export function TxBanner() {
       {tx.status === "pending" && <span className="spinner" aria-hidden="true" />}
       <div>
         <strong>
-          {tx.status === "pending" && `${tx.label}… confirm in your wallet`}
+          {tx.status === "pending" && tx.label}
           {tx.status === "success" && `${tx.label} — done!`}
           {tx.status === "error" && tx.label}
         </strong>
+        {tx.status === "pending" && tx.detail && <div>{tx.detail}</div>}
         {tx.status === "success" && (
           <div>
             <a href={explorerTxUrl(tx.hash)} target="_blank" rel="noreferrer">

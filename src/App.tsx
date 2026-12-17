@@ -4,7 +4,7 @@ const CreatorPage = lazy(() => import("./components/CreatorPage"));
 const Dashboard = lazy(() => import("./components/Dashboard"));
 import { CreatorCard, NetworkStatus, TxBanner } from "./components/ui";
 import { activeChain, FAUCET_URL, isMainnet, tipJarAddress, explorerAddressUrl, explorerTxUrl } from "./lib/config";
-import { fetchActivity, fetchCreators } from "./lib/data";
+import { fetchActivity, fetchCreators, fetchGoalCount } from "./lib/data";
 import { formatUsdc, shortAddress, timeAgo } from "./lib/format";
 import type { ActivityItem, CreatorProfile } from "./lib/types";
 import { useApp } from "./state";
@@ -79,7 +79,7 @@ function Hero() {
         </p>
         <div className="hero-cta">
           <a className="btn btn-accent" href="#/dashboard">Open your tip jar</a>
-          <a className="btn btn-ghost" href="#explore">Browse creators</a>
+          <a className="btn btn-ghost" href="#/" onClick={(e) => { e.preventDefault(); document.getElementById("explore")?.scrollIntoView({ behavior: "smooth" }); }}>Browse creators</a>
         </div>
         <div className="hero-points" aria-label="Highlights">
           <span>0% platform fee</span>
@@ -164,9 +164,11 @@ function Why() {
 function Explore({
   creators,
   loadError,
+  onRetry,
 }: {
   creators: CreatorProfile[] | null;
   loadError: boolean;
+  onRetry: () => void;
 }) {
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState("All");
@@ -227,7 +229,8 @@ function Explore({
         ) : loadError ? (
           <div className="empty-state">
             <h3>Could not reach Arc</h3>
-            <p>The network did not answer. Check your connection and refresh.</p>
+            <p>The network did not answer. Check your connection and try again.</p>
+            <button className="btn btn-accent" onClick={onRetry}>Try again</button>
           </div>
         ) : visible.length === 0 ? (
           <div className="empty-state">
@@ -269,19 +272,26 @@ function activityText(item: ActivityItem): string {
 }
 
 /** Real numbers and recent events, read straight from the contract. */
-function LiveSection({ creators }: { creators: CreatorProfile[] | null }) {
+function LiveSection({ creators, loadError, onRetry }: { creators: CreatorProfile[] | null; loadError: boolean; onRetry: () => void }) {
   const [activity, setActivity] = useState<ActivityItem[] | null>(null);
   const [activityError, setActivityError] = useState(false);
+  const [goalCount, setGoalCount] = useState<number | null>(null);
+  const [refreshKey, setRefreshKey] = useState(0);
+
+  useEffect(() => {
+    fetchGoalCount().then(setGoalCount).catch(() => setGoalCount(null));
+  }, [refreshKey]);
 
   useEffect(() => {
     if (!creators) return;
+    setActivityError(false);
     fetchActivity(creators)
       .then(setActivity)
       .catch(() => {
         setActivityError(true);
         setActivity([]);
       });
-  }, [creators]);
+  }, [creators, refreshKey]);
 
   const stats = useMemo(() => {
     const list = creators ?? [];
@@ -289,7 +299,7 @@ function LiveSection({ creators }: { creators: CreatorProfile[] | null }) {
       creators: list.length,
       tips: list.reduce((n, c) => n + Number(c.tipCount), 0),
       tipped: list.reduce((n, c) => n + c.totalTipsReceived, 0n),
-      supporters: list.reduce((n, c) => n + Number(c.supporterCount), 0),
+      goals: goalCount,
     };
   }, [creators]);
 
@@ -297,7 +307,7 @@ function LiveSection({ creators }: { creators: CreatorProfile[] | null }) {
     () =>
       [...(creators ?? [])]
         .filter((c) => c.totalTipsReceived > 0n)
-        .sort((a, b) => (a.totalTipsReceived > b.totalTipsReceived ? -1 : 1))
+        .sort((a, b) => (a.totalTipsReceived === b.totalTipsReceived ? 0 : a.totalTipsReceived > b.totalTipsReceived ? -1 : 1))
         .slice(0, 5),
     [creators]
   );
@@ -310,6 +320,13 @@ function LiveSection({ creators }: { creators: CreatorProfile[] | null }) {
           <p>Every number here is read from the contract. Nothing is made up.</p>
         </div>
 
+        {loadError ? (
+          <div className="empty-state">
+            <h3>Could not reach Arc</h3>
+            <p>Live numbers are unavailable right now — we would rather show nothing than made-up zeros.</p>
+            <button className="btn btn-accent" onClick={onRetry}>Try again</button>
+          </div>
+        ) : (
         <div className="stat-tiles" aria-busy={creators === null}>
           {creators === null ? (
             [0, 1, 2, 3].map((i) => <div key={i} className="skeleton skeleton-tile" />)
@@ -328,16 +345,22 @@ function LiveSection({ creators }: { creators: CreatorProfile[] | null }) {
                 <div className="label">USDC tipped</div>
               </div>
               <div className="stat-tile">
-                <div className="value">{stats.supporters}</div>
-                <div className="label">Supporters</div>
+                <div className="value">{stats.goals ?? "—"}</div>
+                <div className="label">Funding goals</div>
               </div>
             </>
           )}
         </div>
+        )}
 
         <div className={top.length > 0 ? "live-grid" : undefined}>
           <div className="card">
-            <h3>Recent activity</h3>
+            <div className="card-head-row">
+              <h3>Recent activity</h3>
+              <button className="btn btn-ghost btn-small" onClick={() => { setActivity(null); setRefreshKey((k) => k + 1); }}>
+                Refresh
+              </button>
+            </div>
             {activity === null ? (
               <div aria-busy="true" aria-label="Loading activity">
                 {[0, 1, 2].map((i) => (
@@ -345,7 +368,7 @@ function LiveSection({ creators }: { creators: CreatorProfile[] | null }) {
                 ))}
               </div>
             ) : activityError ? (
-              <p className="muted-note">Could not load activity from Arc just now.</p>
+              <p className="muted-note">Could not load activity from Arc just now. <button className="link-btn" onClick={() => { setActivity(null); setRefreshKey((k) => k + 1); }}>Retry</button></p>
             ) : activity.length === 0 ? (
               <p className="muted-note">
                 Nothing yet. The first tip, membership or goal will show up here the moment it
@@ -410,7 +433,7 @@ function Faq() {
         <div className="faq">
           <details>
             <summary>What does Jarful cost?</summary>
-            <p>Nothing. There is no platform fee — creators keep 100%. The only cost is Arc's network fee, paid in USDC and typically a fraction of a cent.</p>
+            <p>Nothing. There is no platform fee — creators keep 100%. The only cost is Arc's network fee, paid in USDC and paid in USDC.</p>
           </details>
           <details>
             <summary>Where does my tip go?</summary>
@@ -433,23 +456,34 @@ function Faq() {
 function Home() {
   const [creators, setCreators] = useState<CreatorProfile[] | null>(null);
   const [loadError, setLoadError] = useState(false);
+  const [reloadKey, setReloadKey] = useState(0);
 
   useEffect(() => {
+    let cancelled = false;
+    setLoadError(false);
     fetchCreators()
-      .then(setCreators)
+      .then((list) => { if (!cancelled) setCreators(list); })
       .catch(() => {
-        setLoadError(true);
-        setCreators([]);
+        if (!cancelled) {
+          setLoadError(true);
+          setCreators([]);
+        }
       });
-  }, []);
+    return () => { cancelled = true; };
+  }, [reloadKey]);
+
+  const retry = () => {
+    setCreators(null);
+    setReloadKey((k) => k + 1);
+  };
 
   return (
     <>
       <Hero />
-      <LiveSection creators={creators} />
       <HowItWorks />
+      <Explore creators={creators} loadError={loadError} onRetry={retry} />
+      <LiveSection creators={creators} loadError={loadError} onRetry={retry} />
       <Why />
-      <Explore creators={creators} loadError={loadError} />
       <Faq />
     </>
   );
@@ -485,7 +519,7 @@ function Footer() {
 
 export default function App() {
   const route = useHashRoute();
-  const creatorMatch = route.match(/^#\/@([a-z0-9_]+)$/);
+  const creatorMatch = route.match(/^#\/@([a-zA-Z0-9_]+)$/);
 
   return (
     <>
@@ -499,9 +533,17 @@ export default function App() {
           }
         >
           {creatorMatch ? (
-            <CreatorPage handle={creatorMatch[1]} />
+            <CreatorPage handle={creatorMatch[1].toLowerCase()} />
           ) : route === "#/dashboard" ? (
             <Dashboard />
+          ) : route !== "#/" && route !== "#/dashboard" && route !== "#/how" ? (
+            <div className="wrap section">
+              <div className="empty-state">
+                <h3>That page does not exist</h3>
+                <p>The link may be mistyped. Creator pages look like #/@handle.</p>
+                <a className="btn btn-accent" href="#/">Browse creators</a>
+              </div>
+            </div>
           ) : route === "#/how" ? (
             <>
               <HowItWorks />

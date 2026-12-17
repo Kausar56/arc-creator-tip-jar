@@ -34,6 +34,7 @@ export interface TipEvent {
   message: string;
   txHash: string;
   blockNumber: bigint;
+  logIndex: number;
 }
 
 export interface ActivityItem {
@@ -53,6 +54,6 @@ export interface ActivityItem {
 
 export type TxState =
   | { status: "idle" }
-  | { status: "pending"; label: string }
+  | { status: "pending"; label: string; detail?: string }
   | { status: "success"; label: string; hash: string }
   | { status: "error"; label: string; message: string };

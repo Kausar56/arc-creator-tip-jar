@@ -2,17 +2,25 @@ import { formatEther, parseEther } from "viem";
 
 /** Arc's native USDC uses 18 decimals, so ether units == dollars here. */
 export function formatUsdc(value: bigint): string {
-  const n = Number(formatEther(value));
-  if (n === 0) return "$0";
-  if (n < 0.01) return "<$0.01";
-  return "$" + n.toLocaleString("en-US", { maximumFractionDigits: n >= 100 ? 0 : 2 });
+  if (value === 0n) return "$0";
+  if (value < 0n) return "-" + formatUsdc(-value);
+  // String math on the exact decimal, so big totals never lose cents to
+  // float rounding the way Number(formatEther(...)) would.
+  const [whole, frac = ""] = formatEther(value).split(".");
+  const cents = (frac + "00").slice(0, 2);
+  const wholeNum = BigInt(whole);
+  if (wholeNum === 0n && cents === "00") return "<$0.01";
+  const grouped = whole.replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+  // Whole dollars for big amounts, cents where they still matter.
+  return wholeNum >= 1000n ? `$${grouped}` : `$${grouped}.${cents}`;
 }
 
 export function parseUsdc(input: string): bigint | null {
-  const trimmed = input.trim().replace(/^\$/, "");
-  if (!/^\d+(\.\d{1,6})?$/.test(trimmed)) return null;
+  // Accept what people actually type: "$5", "1,000", ".5", "5."
+  const trimmed = input.trim().replace(/^\$/, "").replace(/,/g, "");
+  if (!/^(\d+(\.\d{0,6})?|\.\d{1,6})$/.test(trimmed)) return null;
   try {
-    const value = parseEther(trimmed);
+    const value = parseEther(trimmed.startsWith(".") ? "0" + trimmed : trimmed);
     return value > 0n ? value : null;
   } catch {
     return null;
@@ -46,8 +54,30 @@ export function initials(name: string): string {
     .split(/\s+/)
     .filter(Boolean)
     .slice(0, 2)
-    .map((w) => w[0]!.toUpperCase())
+    // Array.from keeps emoji / non-BMP first letters whole.
+    .map((w) => Array.from(w)[0]!.toUpperCase())
     .join("");
+}
+
+/** UTF-8 byte length — the contract's string limits are byte limits. */
+export function byteLength(value: string): number {
+  return new TextEncoder().encode(value).length;
+}
+
+export const RESERVED_HANDLES = new Set([
+  "admin", "support", "official", "jarful", "arc",
+  "circle", "moderator", "team", "help", "system",
+]);
+
+/** Same rules as the contract, so the form can explain before signing. */
+export function handleProblem(handle: string): string {
+  if (!handle) return "";
+  if (handle.length < 3) return "At least 3 characters.";
+  if (handle.length > 24) return "At most 24 characters.";
+  if (!/^[a-z]/.test(handle)) return "Must start with a letter.";
+  if (!/^[a-z0-9_]+$/.test(handle)) return "Lowercase letters, numbers and underscore only.";
+  if (RESERVED_HANDLES.has(handle)) return "That handle is reserved.";
+  return "";
 }
 
 /** Live countdown for a goal deadline, e.g. "3d 4h left", "9m 12s left". */

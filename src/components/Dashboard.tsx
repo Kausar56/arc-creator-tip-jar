@@ -6,12 +6,12 @@ import {
   fetchRecentTips,
   fetchTiers,
 } from "../lib/data";
-import { formatUsdc, parseUsdc, shortAddress, timeLeft } from "../lib/format";
+import { byteLength, formatUsdc, handleProblem, parseUsdc, shortAddress, timeLeft } from "../lib/format";
+import { formatEther, isAddress } from "viem";
 import type { CreatorProfile, Goal, Tier, TipEvent } from "../lib/types";
 import { useApp } from "../state";
 
 const CATEGORIES = ["Wildlife", "Art", "Music", "Education", "Travel", "Food", "Gaming", "Tech", "Other"];
-const HANDLE_RE = /^[a-z0-9_]{3,24}$/;
 
 function RegisterForm({ onDone }: { onDone: () => void }) {
   const { sendTx, tx } = useApp();
@@ -19,8 +19,13 @@ function RegisterForm({ onDone }: { onDone: () => void }) {
   const [displayName, setDisplayName] = useState("");
   const [bio, setBio] = useState("");
   const [category, setCategory] = useState(CATEGORIES[0]);
-  const handleOk = HANDLE_RE.test(handle);
-  const ready = handleOk && displayName.trim().length > 0;
+  const problem = handleProblem(handle);
+  const handleOk = handle.length > 0 && !problem;
+  const ready =
+    handleOk &&
+    displayName.trim().length > 0 &&
+    byteLength(displayName.trim()) <= 64 &&
+    byteLength(bio.trim()) <= 280;
 
   async function submit() {
     if (!ready) return;
@@ -37,17 +42,17 @@ function RegisterForm({ onDone }: { onDone: () => void }) {
         Handle
         <span className="hint">
           3–24 characters: lowercase letters, numbers, underscore.
-          {handle && !handleOk ? " That handle is not valid yet." : handle ? ` Your link will end with #/@${handle}` : ""}
+          {problem ? ` ${problem}` : handle ? ` Your link will end with #/@${handle}` : ""}
         </span>
         <input type="text" value={handle} onChange={(e) => setHandle(e.target.value.toLowerCase().trim())} placeholder="savannakin" autoComplete="off" />
       </label>
       <label className="field">
-        Display name
-        <input type="text" value={displayName} maxLength={64} onChange={(e) => setDisplayName(e.target.value)} placeholder="SavannaKin Wildlife" />
+        Display name <span className="hint">{byteLength(displayName.trim())}/64 bytes</span>
+        <input type="text" value={displayName} onChange={(e) => setDisplayName(e.target.value)} placeholder="SavannaKin Wildlife" />
       </label>
       <label className="field">
-        Bio <span className="hint">{bio.length}/280 — one or two sentences is perfect.</span>
-        <textarea rows={3} maxLength={280} value={bio} onChange={(e) => setBio(e.target.value)} placeholder="What do you make, and why will fans love it?" />
+        Bio <span className="hint">{byteLength(bio.trim())}/280 bytes — one or two sentences is perfect.</span>
+        <textarea rows={3} value={bio} onChange={(e) => setBio(e.target.value)} placeholder="What do you make, and why will fans love it?" />
       </label>
       <label className="field">
         Category
@@ -76,24 +81,24 @@ function ProfileEditor({ creator, onDone }: { creator: CreatorProfile; onDone: (
         Public page: <a href={`#/@${creator.handle}`}>#/@{creator.handle}</a>
       </p>
       <label className="field">
-        Display name
-        <input type="text" value={displayName} maxLength={64} onChange={(e) => setDisplayName(e.target.value)} />
+        Display name <span className="hint">{byteLength(displayName.trim())}/64 bytes</span>
+        <input type="text" value={displayName} onChange={(e) => setDisplayName(e.target.value)} />
       </label>
       <label className="field">
-        Bio
-        <textarea rows={3} maxLength={280} value={bio} onChange={(e) => setBio(e.target.value)} />
+        Bio <span className="hint">{byteLength(bio.trim())}/280 bytes</span>
+        <textarea rows={3} value={bio} onChange={(e) => setBio(e.target.value)} />
       </label>
       <label className="field">
         Category
         <select value={category} onChange={(e) => setCategory(e.target.value)}>
-          {CATEGORIES.map((c) => (
+          {(CATEGORIES.includes(category) ? CATEGORIES : [category, ...CATEGORIES]).map((c) => (
             <option key={c}>{c}</option>
           ))}
         </select>
       </label>
       <button
         className="btn btn-ghost"
-        disabled={tx.status === "pending" || !displayName.trim()}
+        disabled={tx.status === "pending" || !displayName.trim() || byteLength(displayName.trim()) > 64 || byteLength(bio.trim()) > 280}
         onClick={async () => {
           if (await sendTx("Saving profile", "updateProfile", [displayName.trim(), bio.trim(), category])) onDone();
         }}
@@ -109,7 +114,7 @@ function TierEditor({ tiers, onDone }: { tiers: Tier[]; onDone: () => void }) {
   const [drafts, setDrafts] = useState(() =>
     [0, 1, 2].map((i) => ({
       name: tiers[i]?.name ?? "",
-      price: tiers[i]?.active ? String(Number(tiers[i].price) / 1e18) : "",
+      price: tiers[i]?.price ? formatEther(tiers[i].price) : "",
       days: String(tiers[i]?.durationDays || 30),
       active: tiers[i]?.active ?? false,
     }))
@@ -118,7 +123,7 @@ function TierEditor({ tiers, onDone }: { tiers: Tier[]; onDone: () => void }) {
     setDrafts(
       [0, 1, 2].map((i) => ({
         name: tiers[i]?.name ?? "",
-        price: tiers[i]?.active ? String(Number(tiers[i].price) / 1e18) : "",
+        price: tiers[i]?.price ? formatEther(tiers[i].price) : "",
         days: String(tiers[i]?.durationDays || 30),
         active: tiers[i]?.active ?? false,
       }))
@@ -142,7 +147,7 @@ function TierEditor({ tiers, onDone }: { tiers: Tier[]; onDone: () => void }) {
           <div className="form-grid-2">
             <label className="field">
               Tier {i + 1} name
-              <input type="text" maxLength={48} value={d.name} placeholder={["Supporter", "Patron", "Inner Circle"][i]}
+              <input type="text" value={d.name} placeholder={["Supporter", "Patron", "Inner Circle"][i]}
                 onChange={(e) => setDrafts(drafts.map((x, j) => (j === i ? { ...x, name: e.target.value } : x)))} />
             </label>
             <label className="field">
@@ -166,7 +171,17 @@ function TierEditor({ tiers, onDone }: { tiers: Tier[]; onDone: () => void }) {
               </select>
             </label>
           </div>
-          <button className="btn btn-ghost btn-small" onClick={() => save(i)} disabled={tx.status === "pending"}>
+          <button
+            className="btn btn-ghost btn-small"
+            onClick={() => save(i)}
+            disabled={
+              tx.status === "pending" ||
+              !d.name.trim() ||
+              byteLength(d.name.trim()) > 48 ||
+              !parseUsdc(d.price) ||
+              !(parseInt(d.days, 10) >= 1 && parseInt(d.days, 10) <= 365)
+            }
+          >
             Save tier {i + 1}
           </button>
         </div>
@@ -226,7 +241,7 @@ function GoalManager({ goals, onDone }: { goals: Goal[]; onDone: () => void }) {
       })}
       <label className="field">
         New goal title
-        <input type="text" maxLength={120} value={title} onChange={(e) => setTitle(e.target.value)} placeholder="A telephoto lens for closer wildlife films" />
+        <input type="text" value={title} onChange={(e) => setTitle(e.target.value)} placeholder="A telephoto lens for closer wildlife films" />
       </label>
       <div className="form-grid-2">
         <label className="field">
@@ -238,7 +253,7 @@ function GoalManager({ goals, onDone }: { goals: Goal[]; onDone: () => void }) {
           <input type="number" min="1" max="180" value={days} onChange={(e) => setDays(e.target.value)} />
         </label>
       </div>
-      <button className="btn btn-primary" onClick={create} disabled={!title.trim() || !parsedTarget || tx.status === "pending"}>
+      <button className="btn btn-primary" onClick={create} disabled={!title.trim() || byteLength(title.trim()) > 120 || !parsedTarget || !(parsedDays >= 1 && parsedDays <= 180) || tx.status === "pending"}>
         Create goal
       </button>
     </section>
@@ -265,7 +280,7 @@ function Stats({ creator, tips }: { creator: CreatorProfile; tips: TipEvent[] })
           <>
             <div className="bar-chart" aria-hidden="true">
               {recent.map((tip) => (
-                <div key={tip.txHash} className="bar-col">
+                <div key={`${tip.txHash}-${tip.logIndex}`} className="bar-col">
                   <div className="bar" style={{ height: `${max ? Math.max(6, Number((tip.amount * 100n) / max)) : 6}%` }} />
                   <div className="bar-label">{formatUsdc(tip.amount)}</div>
                 </div>
@@ -273,7 +288,7 @@ function Stats({ creator, tips }: { creator: CreatorProfile; tips: TipEvent[] })
             </div>
             <ul className="supporter-list" style={{ marginTop: 14 }}>
               {tips.slice(0, 8).map((tip) => (
-                <li key={tip.txHash}>
+                <li key={`${tip.txHash}-${tip.logIndex}`}>
                   <span className="supporter-amount">{formatUsdc(tip.amount)}</span>
                   <span className="supporter-msg">{tip.message || "Sent a tip"}</span>
                   <span className="supporter-from">{shortAddress(tip.from)}</span>
@@ -295,30 +310,46 @@ export default function Dashboard() {
   const [goals, setGoals] = useState<Goal[]>([]);
   const [tips, setTips] = useState<TipEvent[]>([]);
   const [loading, setLoading] = useState(false);
+  const [loadError, setLoadError] = useState(false);
 
   const load = useCallback(async () => {
     if (!account) return;
     setLoading(true);
+    setLoadError(false);
     try {
       const mine = await fetchMyHandle(account);
       setHandle(mine);
       if (mine) {
-        const [profile, t, g, recent] = await Promise.all([
+        const [profile, t, g, recent] = await Promise.allSettled([
           fetchCreator(mine),
           fetchTiers(mine),
           fetchGoalsFor(mine),
-          fetchRecentTips(mine).catch(() => [] as TipEvent[]),
+          fetchRecentTips(mine),
         ]);
-        setCreator(profile);
-        setTiers(t);
-        setGoals(g);
-        setTips(recent);
+        if (profile.status === "fulfilled") setCreator(profile.value);
+        else setLoadError(true);
+        if (t.status === "fulfilled") setTiers(t.value);
+        if (g.status === "fulfilled") setGoals(g.value);
+        if (recent.status === "fulfilled") setTips(recent.value);
       } else {
         setCreator(null);
       }
+    } catch {
+      // Never show the register form on a network error: the wallet may
+      // already own a profile and registering again would just revert.
+      setLoadError(true);
     } finally {
       setLoading(false);
     }
+  }, [account]);
+
+  useEffect(() => {
+    // Wallet switched: drop the previous account's dashboard immediately.
+    setHandle(null);
+    setCreator(null);
+    setTiers([]);
+    setGoals([]);
+    setTips([]);
   }, [account]);
 
   useEffect(() => {
@@ -340,6 +371,12 @@ export default function Dashboard() {
           <button className="btn btn-accent" onClick={connect}>
             Connect wallet
           </button>
+        </div>
+      ) : loadError && !creator ? (
+        <div className="empty-state">
+          <h3>Could not reach Arc</h3>
+          <p>Your dashboard did not load. Your profile and funds are safe onchain — try again.</p>
+          <button className="btn btn-accent" onClick={load}>Try again</button>
         </div>
       ) : loading && handle === null ? (
         <div className="skeleton" aria-busy="true" aria-label="Loading your dashboard" />

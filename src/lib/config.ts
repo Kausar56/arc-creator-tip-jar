@@ -38,10 +38,23 @@ export const isMainnet = activeChain.id === arcMainnet.id;
  * override with VITE_TIPJAR_ADDRESS (required on mainnet).
  */
 const TESTNET_DEPLOYMENT = "0x2A353af077dC384aE259AFfb0d6C2879AdB2CDEA";
+const envAddress = ((import.meta.env.VITE_TIPJAR_ADDRESS as string | undefined) ?? "").trim();
+const ADDRESS_RE = /^0x[0-9a-fA-F]{40}$/;
+
+/**
+ * Fail closed: an invalid env address, or mainnet without an explicit
+ * address, must never silently point the app at the testnet contract
+ * (or at garbage). Empty address = not configured; the UI says so.
+ */
 export const tipJarAddress = (
-  ((import.meta.env.VITE_TIPJAR_ADDRESS as string | undefined) ?? "").trim() ||
-  TESTNET_DEPLOYMENT
-) as `0x${string}`;
+  envAddress ? (ADDRESS_RE.test(envAddress) ? envAddress : "") : isMainnet ? "" : TESTNET_DEPLOYMENT
+) as `0x${string}` | "";
+export const isConfigured = tipJarAddress !== "";
+export const configError = envAddress && !ADDRESS_RE.test(envAddress)
+  ? "VITE_TIPJAR_ADDRESS is not a valid contract address."
+  : !isConfigured
+    ? "No CreatorTipJar address is configured for this network yet."
+    : "";
 
 export const explorerTxUrl = (hash: string) =>
   `${activeChain.blockExplorers.default.url}/tx/${hash}`;
